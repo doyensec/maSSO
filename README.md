@@ -50,7 +50,7 @@ Install **cloudflared** when you need it:
 Then run maSSO with e.g. `./masso oidc --cloudflared` (see [Tunneling in ADVANCED_USAGE.md](ADVANCED_USAGE.md#tunneling) for Quick Tunnel and manual issuer).
 
 ```bash
-git clone https://github.com/yourorg/masso.git
+git clone https://github.com/doyensec/maSSO
 cd masso
 go build -o masso .
 cd saml-engine && npm install && cd ..
