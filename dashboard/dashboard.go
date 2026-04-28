@@ -1,0 +1,542 @@
+package dashboard
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+
+	"masso/interceptor"
+	massoSCIM "masso/scim"
+	"masso/storage"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/gorilla/websocket"
+)
+
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
+// wsMessage is the envelope sent over WebSocket to the frontend.
+type wsMessage struct {
+	Type string      `json:"type"` // "intercept" or "flowlog"
+	Data interface{} `json:"data"`
+}
+
+// OIDCRuntime is satisfied by *storage.Storage and allows the dashboard to
+// read and update the live OIDC configuration without importing the full type.
+type OIDCRuntime interface {
+	GetOIDCConfig() storage.OIDCConfig
+	SetOIDCConfig(storage.OIDCConfig)
+	GetMainClientID() string
+	ReplaceWebClients(cfgs []storage.OIDCClientConfig)
+}
+
+type Dashboard struct {
+	Engine       *interceptor.Engine
+	Users        storage.UserStore
+	ConfigStore  storage.ConfigStore
+	Logger       *slog.Logger
+	Router       chi.Router
+	Clients      map[*websocket.Conn]bool
+	Mu           sync.Mutex
+	SCIM         *massoSCIM.Client
+	Issuer       string
+	IssuerSource string // "cloudflared", "flag", or "default"
+	OIDCStor     OIDCRuntime // nil in SAML mode
+}
+
+func NewDashboard(engine *interceptor.Engine, users storage.UserStore, cs storage.ConfigStore, logger *slog.Logger, scimClient *massoSCIM.Client, issuer, issuerSource string) *Dashboard {
+	d := &Dashboard{
+		Engine:       engine,
+		Users:        users,
+		ConfigStore:  cs,
+		Logger:       logger,
+		Router:       chi.NewRouter(),
+		Clients:      make(map[*websocket.Conn]bool),
+		SCIM:         scimClient,
+		Issuer:       issuer,
+		IssuerSource: issuerSource,
+	}
+	d.routes()
+	go d.broadcastIntercepts()
+	go d.broadcastFlowLog()
+	return d
+}
+
+func (d *Dashboard) routes() {
+	d.Router.Get("/api/info", d.getInfo)
+	d.Router.Get("/api/config", d.getConfig)
+	d.Router.Post("/api/config", d.setConfig)
+	d.Router.Post("/api/saml-config", d.setSAMLConfig)
+	d.Router.Get("/api/intercepts", d.getIntercepts)
+	d.Router.Post("/api/release/{id}", d.releaseResponse)
+
+	d.Router.Get("/api/users", d.listUsers)
+	d.Router.Post("/api/users", d.createUser)
+	d.Router.Put("/api/users/{id}", d.updateUser)
+	d.Router.Delete("/api/users/{id}", d.deleteUser)
+
+	d.Router.Get("/api/flowlog", d.getFlowLog)
+	d.Router.Delete("/api/flowlog", d.clearFlowLog)
+
+	d.Router.Get("/api/scim/config", d.scimConfig)
+	d.Router.Put("/api/scim/config", d.scimUpdateConfig)
+	d.Router.Post("/api/scim/send", d.scimSend)
+	d.Router.Post("/api/scim/import", d.scimImport)
+
+	d.Router.HandleFunc("/ws", d.handleWS)
+
+	d.Router.Get("/api/oidc-config", d.getOIDCConfig)
+	d.Router.Put("/api/oidc-config", d.setOIDCConfig)
+	d.Router.Get("/api/oidc-client-config", d.getOIDCClientConfig)
+	d.Router.Put("/api/oidc-client-config", d.setOIDCClientConfig)
+
+	d.Router.Get("/masso-logo.png", ServeMassoLogo)
+	d.Router.Get("/", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "dashboard/ui.html")
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Endpoint config handlers
+// ---------------------------------------------------------------------------
+
+func (d *Dashboard) getInfo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"issuer":        d.Issuer,
+		"issuer_source": d.IssuerSource,
+	})
+}
+
+func (d *Dashboard) getIntercepts(w http.ResponseWriter, r *http.Request) {
+	d.Engine.Mu.Lock()
+	defer d.Engine.Mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	
+	list := make([]*interceptor.PendingRequest, 0, len(d.Engine.Pending))
+	for _, req := range d.Engine.Pending {
+		list = append(list, req)
+	}
+	json.NewEncoder(w).Encode(list)
+}
+
+func (d *Dashboard) getConfig(w http.ResponseWriter, r *http.Request) {
+	d.Engine.Mu.Lock()
+	defer d.Engine.Mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(d.Engine.Endpoints)
+}
+
+func (d *Dashboard) setConfig(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Path         string `json:"path"`
+		Mode         string `json:"mode"`
+		MockResponse string `json:"mock_response"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	d.Engine.Mu.Lock()
+	cfg, ok := d.Engine.Endpoints[payload.Path]
+	if !ok {
+		d.Engine.Mu.Unlock()
+		http.Error(w, "Invalid path", http.StatusNotFound)
+		return
+	}
+
+	cfg.Mode = payload.Mode
+	cfg.MockResponse = payload.MockResponse
+	d.Engine.Mu.Unlock()
+
+	if d.ConfigStore != nil {
+		if err := d.ConfigStore.SaveEndpointConfig(payload.Path, cfg); err != nil {
+			d.Logger.Error("Failed to persist endpoint config", "path", payload.Path, "error", err)
+		}
+	}
+
+	d.Logger.Info("Updated endpoint config", "path", payload.Path, "mode", payload.Mode)
+	w.WriteHeader(http.StatusOK)
+}
+
+func (d *Dashboard) setSAMLConfig(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Path   string              `json:"path"`
+		Config *storage.SAMLConfig `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	d.Engine.Mu.Lock()
+	cfg, ok := d.Engine.Endpoints[payload.Path]
+	if !ok {
+		d.Engine.Mu.Unlock()
+		http.Error(w, "Invalid path", http.StatusNotFound)
+		return
+	}
+
+	cfg.SAMLConfig = payload.Config
+	d.Engine.Mu.Unlock()
+
+	if d.ConfigStore != nil {
+		if err := d.ConfigStore.SaveEndpointConfig(payload.Path, cfg); err != nil {
+			d.Logger.Error("Failed to persist SAML config", "path", payload.Path, "error", err)
+		}
+	}
+
+	d.Logger.Info("Updated SAML configuration", "path", payload.Path)
+	w.WriteHeader(http.StatusOK)
+}
+
+func (d *Dashboard) releaseResponse(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	mutatedResp, _ := io.ReadAll(r.Body)
+
+	d.Engine.Mu.Lock()
+	pending, ok := d.Engine.Pending[id]
+	d.Engine.Mu.Unlock()
+
+	if !ok {
+		http.Error(w, "Request ID not found or already released", http.StatusNotFound)
+		return
+	}
+
+	d.Logger.Info("Releasing intercepted request", "id", id)
+	pending.RespReady <- mutatedResp
+	w.WriteHeader(http.StatusOK)
+}
+
+// ---------------------------------------------------------------------------
+// Flow log handlers
+// ---------------------------------------------------------------------------
+
+func (d *Dashboard) getFlowLog(w http.ResponseWriter, r *http.Request) {
+	d.Engine.Mu.Lock()
+	entries := make([]*interceptor.FlowEntry, len(d.Engine.FlowLog))
+	copy(entries, d.Engine.FlowLog)
+	d.Engine.Mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(entries)
+}
+
+func (d *Dashboard) clearFlowLog(w http.ResponseWriter, r *http.Request) {
+	d.Engine.ClearFlowLog()
+	d.Logger.Info("Flow log cleared")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------------------------------------------------------------------------
+// User management handlers
+// ---------------------------------------------------------------------------
+
+func (d *Dashboard) listUsers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(d.Users.ListUsers())
+}
+
+func (d *Dashboard) createUser(w http.ResponseWriter, r *http.Request) {
+	var user storage.User
+	if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
+		http.Error(w, "Invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if user.ID == "" {
+		http.Error(w, "User ID is required", http.StatusBadRequest)
+		return
+	}
+	if err := d.Users.AddUser(&user); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	d.Logger.Info("Created user", "id", user.ID, "username", user.Username)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(&user)
+}
+
+func (d *Dashboard) updateUser(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var user storage.User
+	if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
+		http.Error(w, "Invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	user.ID = id
+	if err := d.Users.UpdateUser(&user); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	d.Logger.Info("Updated user", "id", user.ID, "username", user.Username)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(&user)
+}
+
+func (d *Dashboard) deleteUser(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := d.Users.DeleteUser(id); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	d.Logger.Info("Deleted user", "id", id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------------------------------------------------------------------------
+// SCIM handlers
+// ---------------------------------------------------------------------------
+
+func (d *Dashboard) scimConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if d.SCIM == nil {
+		json.NewEncoder(w).Encode(map[string]interface{}{"enabled": false})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"enabled":    true,
+		"base_url":   d.SCIM.Config.BaseURL,
+		"token_type": d.SCIM.Config.TokenType,
+		"token":      d.SCIM.Config.Token,
+		"has_token":  d.SCIM.Config.Token != "",
+	})
+}
+
+func (d *Dashboard) scimUpdateConfig(w http.ResponseWriter, r *http.Request) {
+	if d.SCIM == nil {
+		http.Error(w, `{"error":"SCIM not enabled"}`, http.StatusBadRequest)
+		return
+	}
+	var body struct {
+		BaseURL string `json:"base_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, `{"error":"Invalid JSON"}`, http.StatusBadRequest)
+		return
+	}
+	if body.BaseURL != "" {
+		d.SCIM.Config.BaseURL = strings.TrimRight(body.BaseURL, "/")
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"enabled":    true,
+		"base_url":   d.SCIM.Config.BaseURL,
+		"token_type": d.SCIM.Config.TokenType,
+		"token":      d.SCIM.Config.Token,
+		"has_token":  d.SCIM.Config.Token != "",
+	})
+}
+
+func (d *Dashboard) scimSend(w http.ResponseWriter, r *http.Request) {
+	if d.SCIM == nil {
+		http.Error(w, `{"error":"SCIM not enabled"}`, http.StatusBadRequest)
+		return
+	}
+	var req massoSCIM.SCIMRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"Invalid JSON: `+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	result := d.SCIM.Do(req)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(result)
+}
+
+func (d *Dashboard) scimImport(w http.ResponseWriter, r *http.Request) {
+	if d.SCIM == nil {
+		http.Error(w, `{"error":"SCIM not enabled"}`, http.StatusBadRequest)
+		return
+	}
+	n, err := d.SCIM.ImportUsers(d.Users)
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		json.NewEncoder(w).Encode(map[string]interface{}{"imported": n, "error": err.Error()})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{"imported": n})
+}
+
+
+// ---------------------------------------------------------------------------
+// OIDC config handlers
+// ---------------------------------------------------------------------------
+
+func (d *Dashboard) getOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	if d.OIDCStor == nil {
+		http.Error(w, `{"error":"not in OIDC mode"}`, http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(d.OIDCStor.GetOIDCConfig())
+}
+
+func (d *Dashboard) setOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	if d.OIDCStor == nil {
+		http.Error(w, `{"error":"not in OIDC mode"}`, http.StatusNotFound)
+		return
+	}
+	var cfg storage.OIDCConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		http.Error(w, `{"error":"invalid JSON"}`, http.StatusBadRequest)
+		return
+	}
+	if cfg.AccessTokenLifetime <= 0 {
+		cfg.AccessTokenLifetime = storage.DefaultOIDCConfig().AccessTokenLifetime
+	}
+	if cfg.RefreshTokenLifetime <= 0 {
+		cfg.RefreshTokenLifetime = storage.DefaultOIDCConfig().RefreshTokenLifetime
+	}
+	d.OIDCStor.SetOIDCConfig(cfg)
+	if err := d.ConfigStore.SaveOIDCConfig(cfg); err != nil {
+		d.Logger.Error("Failed to persist OIDC config", "error", err)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(cfg)
+}
+
+func (d *Dashboard) getOIDCClientConfig(w http.ResponseWriter, r *http.Request) {
+	if d.OIDCStor == nil {
+		http.Error(w, `{"error":"not in OIDC mode"}`, http.StatusNotFound)
+		return
+	}
+	list, err := d.ConfigStore.LoadOIDCClientConfigs()
+	if err != nil {
+		d.Logger.Error("Failed to load OIDC client config", "error", err)
+	}
+	if len(list) == 0 {
+		list = []storage.OIDCClientConfig{storage.DefaultOIDCClientConfig()}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"clients": list})
+}
+
+func (d *Dashboard) setOIDCClientConfig(w http.ResponseWriter, r *http.Request) {
+	if d.OIDCStor == nil {
+		http.Error(w, `{"error":"not in OIDC mode"}`, http.StatusNotFound)
+		return
+	}
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"read body"}`, http.StatusBadRequest)
+		return
+	}
+	var wrap struct {
+		Clients []storage.OIDCClientConfig `json:"clients"`
+	}
+	var clientCfgs []storage.OIDCClientConfig
+	if err := json.Unmarshal(b, &wrap); err == nil && len(wrap.Clients) > 0 {
+		clientCfgs = wrap.Clients
+	} else {
+		var one storage.OIDCClientConfig
+		if err2 := json.Unmarshal(b, &one); err2 != nil || one.ClientID == "" {
+			http.Error(w, `{"error":"invalid JSON: expected { \"clients\": [ ... ] } or legacy single client object"}`, http.StatusBadRequest)
+			return
+		}
+		clientCfgs = []storage.OIDCClientConfig{one}
+	}
+	if len(clientCfgs) == 0 {
+		http.Error(w, `{"error":"at least one client is required"}`, http.StatusBadRequest)
+		return
+	}
+	seen := make(map[string]struct{}, len(clientCfgs))
+	for _, c := range clientCfgs {
+		if c.ClientID == "" {
+			http.Error(w, `{"error":"each client needs client_id"}`, http.StatusBadRequest)
+			return
+		}
+		if c.ClientID == "native" || c.ClientID == "mcp" {
+			http.Error(w, `{"error":"client_id is reserved (native, mcp)"}`, http.StatusBadRequest)
+			return
+		}
+		if len(c.RedirectURIs) == 0 {
+			http.Error(w, `{"error":"at least one redirect_uri per client"}`, http.StatusBadRequest)
+			return
+		}
+		if _, dup := seen[c.ClientID]; dup {
+			http.Error(w, `{"error":"duplicate client_id"}`, http.StatusBadRequest)
+			return
+		}
+		seen[c.ClientID] = struct{}{}
+	}
+	d.OIDCStor.ReplaceWebClients(clientCfgs)
+	if err := d.ConfigStore.SaveOIDCClientConfigs(clientCfgs); err != nil {
+		d.Logger.Error("Failed to persist OIDC client config", "error", err)
+		http.Error(w, `{"error":"persist failed"}`, http.StatusInternalServerError)
+		return
+	}
+	ids := make([]string, len(clientCfgs))
+	for i, c := range clientCfgs {
+		ids[i] = c.ClientID
+	}
+	d.Logger.Info("OIDC client configs updated", "client_ids", strings.Join(ids, ","))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"clients": clientCfgs})
+}
+
+// ---------------------------------------------------------------------------
+// WebSocket
+// ---------------------------------------------------------------------------
+
+func (d *Dashboard) handleWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		d.Logger.Error("WebSocket upgrade failed", "error", err)
+		return
+	}
+
+	d.Mu.Lock()
+	d.Clients[conn] = true
+	d.Mu.Unlock()
+
+	// Collect pending intercepts under the lock, then write outside it to avoid
+	// blocking the engine goroutine on slow WebSocket I/O.
+	d.Engine.Mu.Lock()
+	snapshot := make([]*interceptor.PendingRequest, 0, len(d.Engine.Pending))
+	for _, p := range d.Engine.Pending {
+		snapshot = append(snapshot, p)
+	}
+	d.Engine.Mu.Unlock()
+	for _, p := range snapshot {
+		conn.WriteJSON(wsMessage{Type: "intercept", Data: p})
+	}
+
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			d.Mu.Lock()
+			delete(d.Clients, conn)
+			d.Mu.Unlock()
+			conn.Close()
+			break
+		}
+	}
+}
+
+func (d *Dashboard) send(msg wsMessage) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	for client := range d.Clients {
+		if err := client.WriteJSON(msg); err != nil {
+			client.Close()
+			delete(d.Clients, client)
+		}
+	}
+}
+
+func (d *Dashboard) broadcastIntercepts() {
+	for pending := range d.Engine.WsChan {
+		d.send(wsMessage{Type: "intercept", Data: pending})
+	}
+}
+
+func (d *Dashboard) broadcastFlowLog() {
+	for entry := range d.Engine.FlowChan {
+		d.send(wsMessage{Type: "flowlog", Data: entry})
+	}
+}

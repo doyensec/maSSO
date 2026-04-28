@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VulnCorp - Dynamic Registration Client</title>
+    <style>
+        :root {
+            --bg: #0d0b08; --surface: #1a1710; --surface2: #242019; --border: #35302a;
+            --text: #fcf3e2; --text-dim: #a39a8b; --accent: #e06830; --accent-glow: #e0683020;
+            --green: #66bb6a; --yellow: #f8b572; --red: #e05252; --purple: #c084fc;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+        .login-page { display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .login-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 56px 48px; width: 480px; text-align: center; box-shadow: 0 24px 80px rgba(0,0,0,.5); }
+        .login-card .logo { font-size: 36px; font-weight: 800; letter-spacing: -1px; }
+        .login-card .logo span { color: var(--accent); }
+        .login-card .tagline { color: var(--text-dim); font-size: 14px; margin: 12px 0 36px; line-height: 1.5; }
+        .sso-btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 32px; background: var(--accent); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all .2s; text-decoration: none; }
+        .sso-btn:hover { opacity: .9; transform: translateY(-1px); }
+        .login-footer { color: var(--text-dim); font-size: 12px; margin-top: 32px; line-height: 1.6; }
+        .login-footer code { background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: 11px; }
+        .badge { display: inline-block; background: #ef444420; color: var(--red); font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 20px; margin-bottom: 20px; letter-spacing: .5px; }
+        .badge-dynreg { background: var(--accent-glow); color: var(--accent); }
+
+        .dashboard { display: none; }
+        .topbar { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 100; }
+        .topbar .brand { font-size: 20px; font-weight: 700; }
+        .topbar .brand span { color: var(--accent); }
+        .topbar-right { display: flex; align-items: center; gap: 16px; }
+        .user-pill { display: flex; align-items: center; gap: 10px; background: var(--surface2); padding: 8px 16px; border-radius: 10px; font-size: 14px; }
+        .user-pill .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: #fff; }
+        .logout-btn { padding: 8px 16px; background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 13px; transition: all .2s; }
+        .logout-btn:hover { color: var(--red); border-color: var(--red); }
+
+        .main-content { padding: 28px 32px; max-width: 1400px; margin: 0 auto; }
+        .profile-banner { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #2a1a10, #1a1200); border: 1px solid var(--border); border-radius: 16px; padding: 28px 32px; margin-bottom: 24px; }
+        .profile-banner .big-avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: #fff; flex-shrink: 0; }
+        .profile-banner .info h2 { font-size: 22px; margin-bottom: 4px; }
+        .profile-banner .info p { color: var(--text-dim); font-size: 14px; }
+        .profile-banner .meta { margin-left: auto; text-align: right; font-size: 13px; color: var(--text-dim); }
+        .profile-banner .meta .val { color: var(--green); font-weight: 600; }
+
+        .tabs { display: flex; gap: 4px; margin-bottom: 20px; background: var(--surface); border-radius: 12px; padding: 4px; border: 1px solid var(--border); }
+        .tab { padding: 10px 20px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--text-dim); transition: all .15s; border: none; background: transparent; }
+        .tab:hover { color: var(--text); }
+        .tab.active { background: var(--accent); color: #fff; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 16px; overflow: hidden; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+        .card-header h3 { font-size: 15px; font-weight: 600; }
+        .card-body { padding: 16px 20px; }
+        .card-body pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 16px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre-wrap; word-break: break-all; color: var(--text-dim); max-height: 400px; overflow-y: auto; }
+        .copy-btn, .action-btn { padding: 6px 12px; font-size: 12px; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; transition: all .15s; }
+        .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+        .action-btn { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
+        .action-btn:hover { background: var(--accent); color: #fff; }
+        .action-btn.danger { background: #e0525220; color: var(--red); border-color: var(--red); }
+        .action-btn.danger:hover { background: var(--red); color: #fff; }
+        .actions { display: flex; gap: 8px; }
+
+        .claims-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+        .claim-item { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+        .claim-item .key { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
+        .claim-item .value { font-size: 14px; font-family: 'JetBrains Mono', monospace; word-break: break-all; }
+
+        .flow-step { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; margin-bottom: 12px; }
+        .flow-step-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+        .flow-step-num { width: 28px; height: 28px; background: var(--accent); color: #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+        .flow-step-title { font-weight: 600; font-size: 14px; }
+        .flow-step-meta { font-size: 12px; color: var(--text-dim); margin-left: auto; }
+        .flow-step .method-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; margin-right: 8px; }
+        .method-badge.get { background: #22c55e20; color: var(--green); }
+        .method-badge.post { background: #eab30820; color: var(--yellow); }
+        .flow-step .url { font-family: monospace; font-size: 12px; color: var(--text-dim); word-break: break-all; margin-bottom: 8px; }
+        .flow-step pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; font-size: 11.5px; font-family: 'JetBrains Mono', monospace; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; word-break: break-all; color: var(--text-dim); max-height: 300px; overflow-y: auto; margin-top: 8px; }
+        .flow-step .label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-top: 8px; }
+        .status-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+        .status-badge.ok { background: #22c55e20; color: var(--green); }
+        .status-badge.err { background: #ef444420; color: var(--red); }
+
+        .check-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+        .check-item:last-child { border-bottom: none; }
+        .check-icon { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+        .check-icon.pass { background: #22c55e20; color: var(--green); }
+        .check-icon.fail { background: #ef444420; color: var(--red); }
+        .check-name { font-size: 13px; font-weight: 600; }
+        .check-detail { font-size: 12px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+<div class="login-page" id="login-page">
+    <div class="login-card">
+        <div class="badge badge-dynreg">DYNAMIC REGISTRATION CLIENT</div>
+        <div class="logo">Vuln<span>Corp</span></div>
+        <div class="tagline">
+            Enterprise Portal - Dynamic Client Registration<br>
+            Registers itself with the IdP at runtime via RFC 7591, then authenticates
+        </div>
+        <a href="/login" class="sso-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+            Register &amp; Connect via SSO
+        </a>
+        <div class="login-footer">
+            Provider: <code id="issuer-url">…</code> &nbsp;|&nbsp; Port: <code id="client-port-disp">…</code><br>
+            <script>
+            fetch('/api/config').then(r=>r.json()).then(c=>{
+              const iu=document.getElementById('issuer-url'); if(iu&&c.issuer) iu.textContent=c.issuer;
+              const p=document.getElementById('client-port-disp'); if(p&&c.client_port) p.textContent=c.client_port;
+            }).catch(()=>{});
+            fetch('/api/discovery').then(r=>r.json()).then(d=>{const el=document.getElementById('issuer-url');if(el&&d.issuer)el.textContent=d.issuer;}).catch(()=>{});
+            </script>
+            Uses <code>POST /register</code> for dynamic registration, then standard OIDC code flow
+        </div>
+    </div>
+</div>
+
+<div class="dashboard" id="dashboard">
+    <div class="topbar">
+        <div class="brand">Vuln<span>Corp</span> <span style="font-size:12px;color:var(--text-dim);font-weight:400;">DynReg</span></div>
+        <div class="topbar-right">
+            <div class="user-pill">
+                <div class="avatar" id="avatar-initials">?</div>
+                <span id="user-display-name">User</span>
+            </div>
+            <button class="logout-btn" onclick="location.href='/logout'">Sign Out</button>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="profile-banner">
+            <div class="big-avatar" id="big-avatar">?</div>
+            <div class="info">
+                <h2 id="profile-name">-</h2>
+                <p id="profile-email">-</p>
+            </div>
+            <div class="meta">
+                <div>Subject: <span class="val" id="profile-sub">-</span></div>
+                <div>Dynamic Client: <span class="val" id="profile-dyn-client">-</span></div>
+                <div>Auth Time: <span class="val" id="profile-auth-time">-</span></div>
+            </div>
+        </div>
+
+        <div class="tabs">
+            <button class="tab active" data-tab="registration">Registration</button>
+            <button class="tab" data-tab="tokens">Tokens &amp; Claims</button>
+            <button class="tab" data-tab="introspect">Introspect / Revoke</button>
+            <button class="tab" data-tab="flow">Flow Log</button>
+            <button class="tab" data-tab="raw">Raw Responses</button>
+        </div>
+
+        <div class="tab-content active" id="tab-registration">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Dynamic Client Registration Response</h3>
+                    <div class="actions"><button class="copy-btn" onclick="copyText('reg-pre')">Copy</button></div>
+                </div>
+                <div class="card-body">
+                    <pre id="reg-pre">-</pre>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h3>Assigned Credentials</h3></div>
+                <div class="card-body">
+                    <div class="claims-grid" id="reg-claims-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-tokens">
+            <div class="card">
+                <div class="card-header"><h3>ID Token Claims</h3></div>
+                <div class="card-body"><div class="claims-grid" id="id-claims-grid"></div></div>
+            </div>
+            <div class="card" id="verification-card" style="display:none;">
+                <div class="card-header">
+                    <h3>ID Token Verification</h3>
+                    <span id="verification-summary" style="font-size:12px;font-weight:600;"></span>
+                </div>
+                <div class="card-body"><div id="verification-checks"></div></div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h3>UserInfo</h3></div>
+                <div class="card-body"><pre id="userinfo-pre">-</pre></div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-introspect">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Token Introspection (RFC 7662)</h3>
+                    <div class="actions">
+                        <button class="action-btn" onclick="doIntrospect()">Introspect Token</button>
+                    </div>
+                </div>
+                <div class="card-body"><pre id="introspect-pre">Click "Introspect Token" to query the IdP's /oauth/introspect endpoint.</pre></div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3>Token Revocation (RFC 7009)</h3>
+                    <div class="actions">
+                        <button class="action-btn danger" onclick="doRevoke()">Revoke Token</button>
+                    </div>
+                </div>
+                <div class="card-body"><pre id="revoke-pre">Click "Revoke Token" to send a revocation request to the IdP.</pre></div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-flow">
+            <div id="flow-log-container"></div>
+        </div>
+
+        <div class="tab-content" id="tab-raw">
+            <div class="card">
+                <div class="card-header"><h3>Token Endpoint Response</h3><div class="actions"><button class="copy-btn" onclick="copyText('raw-token-pre')">Copy</button></div></div>
+                <div class="card-body"><pre id="raw-token-pre">-</pre></div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h3>Discovery Document</h3><div class="actions"><button class="copy-btn" onclick="copyText('raw-discovery-pre')">Copy</button></div></div>
+                <div class="card-body"><pre id="raw-discovery-pre">-</pre></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const $ = id => document.getElementById(id);
+
+    document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            tab.classList.add('active');
+            $('tab-' + tab.dataset.tab).classList.add('active');
+        });
+    });
+
+    function copyText(preId) {
+        navigator.clipboard.writeText($(preId).textContent).then(() => {
+            const btn = event.target; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy', 1500);
+        });
+    }
+
+    function prettyJSON(str) { try { return JSON.stringify(JSON.parse(str), null, 2); } catch { return str; } }
+    function initials(name) { if (!name) return '?'; return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2); }
+    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    async function loadSession() {
+        const resp = await fetch('/api/session');
+        const data = await resp.json();
+
+        if (!data.authenticated) { $('login-page').style.display = 'flex'; $('dashboard').style.display = 'none'; return; }
+        $('login-page').style.display = 'none'; $('dashboard').style.display = 'block';
+
+        const claims = data.id_claims || {};
+        const ui = data.userinfo || {};
+        const name = claims.name || ui.name || ui.preferred_username || claims.sub || '-';
+        const email = claims.email || ui.email || '-';
+        const sub = claims.sub || '-';
+
+        $('profile-name').textContent = name;
+        $('profile-email').textContent = email;
+        $('profile-sub').textContent = sub;
+        $('profile-dyn-client').textContent = data.dyn_client_id || '-';
+        $('profile-auth-time').textContent = data.auth_time || '-';
+        $('user-display-name').textContent = name;
+        const ini = initials(name);
+        $('avatar-initials').textContent = ini;
+        $('big-avatar').textContent = ini;
+
+        // Registration tab
+        $('reg-pre').textContent = data.raw_registration ? prettyJSON(data.raw_registration) : '-';
+        const regGrid = $('reg-claims-grid');
+        regGrid.innerHTML = '';
+        [['client_id', data.dyn_client_id], ['client_secret', data.dyn_client_secret]].forEach(([k, v]) => {
+            const item = document.createElement('div'); item.className = 'claim-item';
+            item.innerHTML = '<div class="key">' + escapeHtml(k) + '</div><div class="value">' + escapeHtml(v || '-') + '</div>';
+            regGrid.appendChild(item);
+        });
+
+        // Claims
+        const grid = $('id-claims-grid'); grid.innerHTML = '';
+        if (claims) {
+            Object.entries(claims).forEach(([k, v]) => {
+                const item = document.createElement('div'); item.className = 'claim-item';
+                let dv = typeof v === 'object' ? JSON.stringify(v) : String(v);
+                if (['iat','exp','auth_time'].includes(k)) { dv = v + ' (' + new Date(v*1000).toLocaleString() + ')'; }
+                item.innerHTML = '<div class="key">' + escapeHtml(k) + '</div><div class="value">' + escapeHtml(dv) + '</div>';
+                grid.appendChild(item);
+            });
+        }
+
+        // Verification
+        const checks = data.id_token_checks || [];
+        if (checks.length) {
+            $('verification-card').style.display = 'block';
+            const allP = checks.every(c => c.passed);
+            const sum = $('verification-summary');
+            sum.textContent = allP ? 'ALL PASSED' : 'FAILED';
+            sum.style.color = allP ? 'var(--green)' : 'var(--red)';
+            const cont = $('verification-checks'); cont.innerHTML = '';
+            checks.forEach(c => {
+                const d = document.createElement('div'); d.className = 'check-item';
+                d.innerHTML = '<div class="check-icon '+(c.passed?'pass':'fail')+'">'+(c.passed?'\u2713':'\u2717')+'</div><div><div class="check-name">'+escapeHtml(c.name)+'</div><div class="check-detail">'+escapeHtml(c.detail)+'</div></div>';
+                cont.appendChild(d);
+            });
+        }
+
+        $('userinfo-pre').textContent = data.raw_userinfo ? prettyJSON(data.raw_userinfo) : '-';
+        $('raw-token-pre').textContent = data.raw_token_response ? prettyJSON(data.raw_token_response) : '-';
+        $('raw-discovery-pre').textContent = data.raw_discovery ? prettyJSON(data.raw_discovery) : '-';
+
+        if (data.raw_introspect) $('introspect-pre').textContent = prettyJSON(data.raw_introspect);
+        if (data.raw_revoke) $('revoke-pre').textContent = data.raw_revoke;
+
+        renderFlowLog(data.flow_log || []);
+    }
+
+    function renderFlowLog(steps) {
+        const c = $('flow-log-container'); c.innerHTML = '';
+        steps.forEach((step, i) => {
+            const d = document.createElement('div'); d.className = 'flow-step';
+            const mc = step.method.toLowerCase().includes('post') ? 'post' : 'get';
+            const sb = step.status_code ? '<span class="status-badge '+(step.status_code<400?'ok':'err')+'">'+step.status_code+'</span>' : '';
+            let h = '<div class="flow-step-header"><div class="flow-step-num">'+(i+1)+'</div><div class="flow-step-title">'+escapeHtml(step.step)+'</div><div class="flow-step-meta">'+sb+' '+escapeHtml(step.timestamp||'')+'</div></div>';
+            h += '<div><span class="method-badge '+mc+'">'+escapeHtml(step.method)+'</span><span class="url">'+escapeHtml(step.url)+'</span></div>';
+            if (step.req_body) { h += '<div class="label">Request</div><pre>'+escapeHtml(step.req_body)+'</pre>'; }
+            if (step.response) { h += '<div class="label">Response</div><pre>'+escapeHtml(step.response)+'</pre>'; }
+            d.innerHTML = h; c.appendChild(d);
+        });
+    }
+
+    async function doIntrospect() {
+        try {
+            const r = await fetch('/api/introspect');
+            const t = await r.text();
+            $('introspect-pre').textContent = prettyJSON(t);
+            loadSession();
+        } catch(e) { $('introspect-pre').textContent = 'Error: ' + e.message; }
+    }
+
+    async function doRevoke() {
+        try {
+            const r = await fetch('/api/revoke');
+            const t = await r.text();
+            $('revoke-pre').textContent = prettyJSON(t);
+            loadSession();
+        } catch(e) { $('revoke-pre').textContent = 'Error: ' + e.message; }
+    }
+
+    loadSession();
+</script>
+</body>
+</html>

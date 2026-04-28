@@ -1,0 +1,53 @@
+services:
+
+  # ── OIDC IdP ────────────────────────────────────────────────────────────────
+  masso-oidc:
+    build: .
+    environment:
+      # Default 0 (like local runs without --cloudflared); set 1 for in-container Quick Tunnel
+      MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
+    command:
+      - oidc
+      - --issuer
+      - "${MASSO_ISSUER:-http://localhost:8081/}"
+      - --client-id
+      - "${OIDC_CLIENT_ID:-web}"
+      - --client-secret
+      - "${OIDC_CLIENT_SECRET:-secret}"
+      - --redirect-uri
+      - "${OIDC_REDIRECT_URI:-http://localhost:9999/callback}"
+    ports:
+      - "${MASSO_PORT:-8081}:8081"       # IdP endpoints - expose via tunnel
+      - "127.0.0.1:${MASSO_DASH_PORT:-8082}:8082"  # Dashboard - keep local
+    volumes:
+      - masso-oidc-data:/app/data
+    restart: unless-stopped
+    profiles:
+      - oidc
+
+  # ── SAML 2.0 IdP ────────────────────────────────────────────────────────────
+  masso-saml:
+    build: .
+    environment:
+      # Default 0 (like local runs without --cloudflared); set 1 for in-container Quick Tunnel
+      MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
+    command:
+      - saml
+      - --issuer
+      - "${MASSO_ISSUER:-http://localhost:8081/}"
+      - --acs
+      - "${SAML_ACS_URL:-}"
+      - --audience
+      - "${SAML_AUDIENCE:-}"
+    ports:
+      - "${MASSO_PORT:-8081}:8081"       # IdP endpoints - expose via tunnel
+      - "127.0.0.1:${MASSO_DASH_PORT:-8082}:8082"  # Dashboard - keep local
+    volumes:
+      - masso-saml-data:/app/data
+    restart: unless-stopped
+    profiles:
+      - saml
+
+volumes:
+  masso-oidc-data:
+  masso-saml-data:

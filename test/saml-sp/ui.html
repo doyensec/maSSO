@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VulnCorp - SAML Service Provider</title>
+    <style>
+        :root {
+            --bg: #0d0b08; --surface: #1a1710; --surface2: #242019; --border: #35302a;
+            --text: #fcf3e2; --text-dim: #a39a8b; --accent: #fe9832; --accent-glow: #fe983220;
+            --green: #66bb6a; --yellow: #f8b572; --red: #e05252; --purple: #a78bfa;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+        .login-page { display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .login-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 56px 48px; width: 440px; text-align: center; box-shadow: 0 24px 80px rgba(0,0,0,.5); }
+        .login-card .logo { font-size: 36px; font-weight: 800; letter-spacing: -1px; }
+        .login-card .logo span { color: var(--accent); }
+        .login-card .tagline { color: var(--text-dim); font-size: 14px; margin: 12px 0 36px; line-height: 1.5; }
+        .sso-btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 32px; background: var(--purple); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all .2s; text-decoration: none; }
+        .sso-btn:hover { opacity: .9; transform: translateY(-1px); }
+        .sso-btn svg { width: 20px; height: 20px; }
+        .login-footer { color: var(--text-dim); font-size: 12px; margin-top: 32px; line-height: 1.6; }
+        .login-footer code { background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: 11px; }
+        .badge { display: inline-block; background: #a78bfa20; color: var(--purple); font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 20px; margin-bottom: 20px; letter-spacing: .5px; }
+
+        .dashboard { display: none; }
+        .topbar { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 100; }
+        .topbar .brand { font-size: 20px; font-weight: 700; }
+        .topbar .brand span { color: var(--accent); }
+        .topbar-right { display: flex; align-items: center; gap: 16px; }
+        .user-pill { display: flex; align-items: center; gap: 10px; background: var(--surface2); padding: 8px 16px; border-radius: 10px; font-size: 14px; }
+        .user-pill .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--purple); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: #fff; }
+        .logout-btn { padding: 8px 16px; background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 13px; }
+        .logout-btn:hover { color: var(--red); border-color: var(--red); }
+
+        .main-content { padding: 28px 32px; max-width: 1400px; margin: 0 auto; }
+        .profile-banner { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #1e2333, #161a28); border: 1px solid var(--border); border-radius: 16px; padding: 28px 32px; margin-bottom: 24px; }
+        .profile-banner .big-avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--purple); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: #fff; flex-shrink: 0; }
+        .profile-banner .info h2 { font-size: 22px; margin-bottom: 4px; }
+        .profile-banner .info p { color: var(--text-dim); font-size: 14px; }
+        .profile-banner .meta { margin-left: auto; text-align: right; font-size: 13px; color: var(--text-dim); }
+        .profile-banner .meta .val { color: var(--green); font-weight: 600; }
+
+        .tabs { display: flex; gap: 4px; margin-bottom: 20px; background: var(--surface); border-radius: 12px; padding: 4px; border: 1px solid var(--border); }
+        .tab { padding: 10px 20px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--text-dim); border: none; background: transparent; }
+        .tab:hover { color: var(--text); }
+        .tab.active { background: var(--purple); color: #fff; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 16px; overflow: hidden; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border); cursor: pointer; }
+        .card-header h3 { font-size: 15px; font-weight: 600; }
+        .copy-btn { padding: 6px 12px; font-size: 12px; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+        .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+        .card-body { padding: 16px 20px; }
+        .card-body pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 16px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre-wrap; word-break: break-all; color: var(--text-dim); max-height: 400px; overflow-y: auto; }
+
+        .claims-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+        .claim-item { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+        .claim-item .key { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; word-break: break-all; }
+        .claim-item .value { font-size: 14px; font-family: 'JetBrains Mono', monospace; word-break: break-all; }
+
+        .flow-step { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; margin-bottom: 12px; }
+        .flow-step-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+        .flow-step-num { width: 28px; height: 28px; background: var(--purple); color: #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+        .flow-step-title { font-weight: 600; font-size: 14px; }
+        .flow-step-meta { font-size: 12px; color: var(--text-dim); margin-left: auto; }
+        .flow-step .method-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; margin-right: 8px; }
+        .method-badge.get { background: #22c55e20; color: var(--green); }
+        .method-badge.post { background: #eab30820; color: var(--yellow); }
+        .method-badge.xml { background: #a78bfa20; color: var(--purple); }
+        .flow-step .url { font-family: monospace; font-size: 12px; color: var(--text-dim); word-break: break-all; margin-bottom: 8px; }
+        .flow-step pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; font-size: 11.5px; font-family: 'JetBrains Mono', monospace; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; word-break: break-all; color: var(--text-dim); max-height: 300px; overflow-y: auto; margin-top: 8px; }
+        .flow-step .label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-top: 8px; }
+        .status-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+        .status-badge.ok { background: #22c55e20; color: var(--green); }
+        .status-badge.err { background: #ef444420; color: var(--red); }
+
+        .check-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+        .check-item:last-child { border-bottom: none; }
+        .check-icon { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+        .check-icon.pass { background: #22c55e20; color: var(--green); }
+        .check-icon.fail { background: #ef444420; color: var(--red); }
+        .check-name { font-size: 13px; font-weight: 600; }
+        .check-detail { font-size: 12px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+<div class="login-page" id="login-page">
+    <div class="login-card">
+        <div class="badge">SIMULATED SERVICE PROVIDER</div>
+        <div class="logo">Vuln<span>Corp</span></div>
+        <div class="tagline">
+            Enterprise Resource Portal<br>
+            Secure single sign-on powered by external SAML Identity Provider
+        </div>
+        <a href="/login" class="sso-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Continue with SAML SSO
+        </a>
+        <div class="login-footer">
+            Connects to SAML IdP at <code id="idp-url">…</code><br>
+            Entity ID: <code>http://localhost:4000</code> &nbsp;|&nbsp; ACS: <code>localhost:4000/saml/acs</code>
+        </div>
+    </div>
+</div>
+
+<div class="dashboard" id="dashboard">
+    <div class="topbar">
+        <div class="brand">Vuln<span>Corp</span> <small style="font-size:12px;color:var(--purple);font-weight:400;">SAML SP</small></div>
+        <div class="topbar-right">
+            <div class="user-pill">
+                <div class="avatar" id="avatar-initials">?</div>
+                <span id="user-display-name">User</span>
+            </div>
+            <button class="logout-btn" onclick="location.href='/logout'">Sign Out</button>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="profile-banner">
+            <div class="big-avatar" id="big-avatar">?</div>
+            <div class="info">
+                <h2 id="profile-name">-</h2>
+                <p id="profile-nameid">-</p>
+            </div>
+            <div class="meta">
+                <div>Issuer: <span class="val" id="profile-issuer">-</span></div>
+                <div>Auth Time: <span class="val" id="profile-auth-time">-</span></div>
+                <div>Protocol: <span class="val">SAML 2.0</span></div>
+            </div>
+        </div>
+
+        <div class="tabs">
+            <button class="tab active" data-tab="assertions">Assertions & Attributes</button>
+            <button class="tab" data-tab="validation">Validation</button>
+            <button class="tab" data-tab="flow">Flow Log</button>
+            <button class="tab" data-tab="raw">Raw XML</button>
+        </div>
+
+        <div class="tab-content active" id="tab-assertions">
+            <div class="card">
+                <div class="card-header"><h3>SAML Attributes</h3></div>
+                <div class="card-body">
+                    <div class="claims-grid" id="attrs-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-validation">
+            <div class="card">
+                <div class="card-header">
+                    <h3>SAML Response Validation</h3>
+                    <span id="validation-summary" style="font-size:12px;font-weight:600;"></span>
+                </div>
+                <div class="card-body">
+                    <div id="validation-checks"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-flow">
+            <div id="flow-log-container"></div>
+        </div>
+
+        <div class="tab-content" id="tab-raw">
+            <div class="card">
+                <div class="card-header">
+                    <h3>SAML Response (Raw XML)</h3>
+                    <div><button class="copy-btn" onclick="copyText('raw-resp-pre')">Copy</button></div>
+                </div>
+                <div class="card-body">
+                    <pre id="raw-resp-pre">-</pre>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3>IdP Metadata (Raw XML)</h3>
+                    <div><button class="copy-btn" onclick="copyText('raw-meta-pre')">Copy</button></div>
+                </div>
+                <div class="card-body">
+                    <pre id="raw-meta-pre">-</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const $ = id => document.getElementById(id);
+
+    document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            tab.classList.add('active');
+            $('tab-' + tab.dataset.tab).classList.add('active');
+        });
+    });
+
+    function copyText(preId) {
+        navigator.clipboard.writeText($(preId).textContent).then(() => {
+            const btn = event.target;
+            btn.textContent = 'Copied!';
+            setTimeout(() => btn.textContent = 'Copy', 1500);
+        });
+    }
+
+    function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    function initials(name) {
+        if (!name || name === '-') return '?';
+        return name.split(/[@.\s]/).filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2);
+    }
+
+    function friendlyAttrName(uri) {
+        const map = {
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress': 'Email',
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname': 'First Name',
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname': 'Last Name',
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name': 'Full Name',
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/role': 'Role',
+        };
+        return map[uri] || uri.split('/').pop() || uri;
+    }
+
+    async function loadSession() {
+        const resp = await fetch('/api/session');
+        const data = await resp.json();
+
+        if (!data.authenticated) {
+            $('login-page').style.display = 'flex';
+            $('dashboard').style.display = 'none';
+            return;
+        }
+
+        $('login-page').style.display = 'none';
+        $('dashboard').style.display = 'block';
+
+        const attrs = data.attributes || {};
+        const name = attrs['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] || data.name_id || '-';
+        const nameID = data.name_id || '-';
+
+        $('profile-name').textContent = name;
+        $('profile-nameid').textContent = 'NameID: ' + nameID;
+        $('profile-issuer').textContent = data.issuer || '-';
+        $('profile-auth-time').textContent = data.auth_time || '-';
+        $('user-display-name').textContent = name;
+
+        const ini = initials(name);
+        $('avatar-initials').textContent = ini;
+        $('big-avatar').textContent = ini;
+
+        // Attributes grid
+        const grid = $('attrs-grid');
+        grid.innerHTML = '';
+        Object.entries(attrs).forEach(([k, v]) => {
+            const item = document.createElement('div');
+            item.className = 'claim-item';
+            item.innerHTML = '<div class="key">' + esc(friendlyAttrName(k)) + '</div><div class="value">' + esc(v) + '</div>';
+            grid.appendChild(item);
+        });
+        if (!Object.keys(attrs).length) {
+            grid.innerHTML = '<div style="color:var(--text-dim);font-size:13px;">No attributes received in SAML assertion.</div>';
+        }
+
+        // Validation checks
+        const checks = data.checks || [];
+        if (checks.length) {
+            const allPassed = checks.every(c => c.passed);
+            const summary = $('validation-summary');
+            summary.textContent = allPassed ? 'ALL PASSED' : 'ISSUES FOUND';
+            summary.style.color = allPassed ? 'var(--green)' : 'var(--red)';
+
+            const container = $('validation-checks');
+            container.innerHTML = '';
+            checks.forEach(c => {
+                const div = document.createElement('div');
+                div.className = 'check-item';
+                div.innerHTML = '<div class="check-icon ' + (c.passed ? 'pass' : 'fail') + '">' + (c.passed ? '\u2713' : '\u2717') + '</div>'
+                    + '<div><div class="check-name">' + esc(c.name) + '</div>'
+                    + '<div class="check-detail">' + esc(c.detail) + '</div></div>';
+                container.appendChild(div);
+            });
+        }
+
+        // Raw XML
+        $('raw-resp-pre').textContent = data.raw_response || '-';
+        $('raw-meta-pre').textContent = data.raw_metadata || '-';
+
+        // Flow log
+        const flowContainer = $('flow-log-container');
+        flowContainer.innerHTML = '';
+        (data.flow_log || []).forEach((step, i) => {
+            const div = document.createElement('div');
+            div.className = 'flow-step';
+            const mc = step.method.toLowerCase().includes('post') ? 'post' : step.method.toLowerCase() === 'xml' ? 'xml' : 'get';
+            const statusBadge = step.status_code ? '<span class="status-badge ' + (step.status_code < 400 ? 'ok' : 'err') + '">' + step.status_code + '</span>' : '';
+
+            let html = '<div class="flow-step-header">';
+            html += '<div class="flow-step-num">' + (i + 1) + '</div>';
+            html += '<div class="flow-step-title">' + esc(step.step) + '</div>';
+            html += '<div class="flow-step-meta">' + statusBadge + ' ' + esc(step.timestamp || '') + '</div>';
+            html += '</div>';
+            if (step.url) {
+                html += '<div><span class="method-badge ' + mc + '">' + esc(step.method) + '</span>';
+                html += '<span class="url">' + esc(step.url) + '</span></div>';
+            }
+            if (step.req_body) { html += '<div class="label">Request</div><pre>' + esc(step.req_body) + '</pre>'; }
+            if (step.response) { html += '<div class="label">Response</div><pre>' + esc(step.response) + '</pre>'; }
+            div.innerHTML = html;
+            flowContainer.appendChild(div);
+        });
+    }
+
+    fetch('/api/config').then(r=>r.json()).then(c=>{
+        const el = document.getElementById('idp-url');
+        if(el) el.textContent = c.idp_base || 'localhost:8081';
+    }).catch(()=>{});
+    loadSession();
+</script>
+</body>
+</html>

