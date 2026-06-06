@@ -58,11 +58,16 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
         label{display:block;font-size:13px;color:#a39a8b;margin-bottom:6px;margin-top:16px}
         input[type=text],input[type=password]{width:100%;padding:12px 14px;background:#242019;border:1px solid #35302a;color:#fcf3e2;border-radius:8px;font-size:15px;outline:none;transition:border .2s}
         input:focus{border-color:#fe9832}
-        button{width:100%;padding:14px;margin-top:28px;background:#fe9832;color:#0d0b08;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;transition:opacity .2s}
-        button:hover{opacity:.85}
+        button[type=submit]{width:100%;padding:14px;margin-top:28px;background:#fe9832;color:#0d0b08;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;transition:opacity .2s}
+        button[type=submit]:hover{opacity:.85}
         .error{background:#e0525220;color:#e05252;padding:10px 14px;border-radius:8px;text-align:center;margin-bottom:16px;font-size:14px}
-        .hint{color:#655d4f;font-size:12px;text-align:center;margin-top:24px;line-height:1.5}
-        .hint b{color:#a39a8b}
+        .acct-pick{margin-top:20px;position:relative}
+        .acct-pick-toggle{width:100%;padding:10px;margin:0;background:#242019;color:#a39a8b;border:1px solid #35302a;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;transition:border .2s,color .2s}
+        .acct-pick-toggle:hover{border-color:#fe9832;color:#fcf3e2}
+        .acct-pick-list{position:absolute;left:0;right:0;top:100%;margin-top:6px;background:#242019;border:1px solid #35302a;border-radius:8px;overflow:hidden;z-index:10;max-height:220px;overflow-y:auto;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+        .acct-pick-item{display:block;width:100%;padding:10px 14px;margin:0;background:transparent;color:#fcf3e2;border:none;border-bottom:1px solid #35302a;border-radius:0;font-size:14px;font-weight:400;text-align:left;cursor:pointer}
+        .acct-pick-item:last-child{border-bottom:none}
+        .acct-pick-item:hover{background:#35302a}
     </style>
 </head>
 <body>
@@ -78,10 +83,66 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
             <input type="password" name="password" placeholder="••••••••" required>
             <button type="submit">Sign In</button>
         </form>
-        <div class="hint"><b>Test credentials:</b><br>testing@example.com / verysecure</div>
+        {{if .Users}}
+        <div class="acct-pick">
+            <button type="button" class="acct-pick-toggle" id="acct-pick-btn">Pick test account</button>
+            <div class="acct-pick-list" id="acct-pick-list" hidden>
+                {{range .Users}}
+                <button type="button" class="acct-pick-item" data-user="{{.Username}}" data-pass="{{.Password}}">{{.Label}}</button>
+                {{end}}
+            </div>
+        </div>
+        <script>
+        (function(){
+            var btn=document.getElementById('acct-pick-btn'),list=document.getElementById('acct-pick-list');
+            if(!btn||!list)return;
+            var userInp=document.querySelector('input[name="username"]'),passInp=document.querySelector('input[name="password"]');
+            btn.addEventListener('click',function(e){e.stopPropagation();list.hidden=!list.hidden;});
+            list.querySelectorAll('.acct-pick-item').forEach(function(el){
+                el.addEventListener('click',function(){
+                    userInp.value=el.dataset.user||'';
+                    passInp.value=el.dataset.pass||'';
+                    list.hidden=true;
+                    userInp.focus();
+                });
+            });
+            document.addEventListener('click',function(){list.hidden=true;});
+            list.addEventListener('click',function(e){e.stopPropagation();});
+        })();
+        </script>
+        {{end}}
     </div>
 </body>
 </html>`))
+
+type loginPageUser struct {
+	Username string
+	Password string
+	Label    string
+}
+
+type loginPageData struct {
+	ID       string
+	Error    string
+	Protocol string
+	Users    []loginPageUser
+}
+
+func renderLogin(w http.ResponseWriter, users storage.UserStore, id, errMsg, protocol string) {
+	data := loginPageData{ID: id, Error: errMsg, Protocol: protocol}
+	for _, u := range users.ListUsers() {
+		label := u.Username
+		if u.FirstName != "" || u.LastName != "" {
+			label = strings.TrimSpace(u.Username + " — " + strings.TrimSpace(u.FirstName+" "+u.LastName))
+		}
+		data.Users = append(data.Users, loginPageUser{
+			Username: u.Username,
+			Password: u.Password,
+			Label:    label,
+		})
+	}
+	loginTemplate.Execute(w, data)
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -556,17 +617,17 @@ func runOIDC() {
 
 	s.router.Get("/masso-logo.png", dashboard.ServeMassoLogo)
 	s.router.Get("/login/username", func(w http.ResponseWriter, r *http.Request) {
-		loginTemplate.Execute(w, map[string]string{"ID": r.URL.Query().Get("authRequestID"), "Error": "", "Protocol": "OIDC"})
+		renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "OIDC")
 	})
 	s.router.Post("/login/username", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		username, password, id := r.FormValue("username"), r.FormValue("password"), r.FormValue("authRequestID")
 		if id == "" {
-			loginTemplate.Execute(w, map[string]string{"ID": "", "Error": "No auth request - start login from the client app", "Protocol": "OIDC"})
+			renderLogin(w, s.sqliteStore, "", "No auth request - start login from the client app", "OIDC")
 			return
 		}
 		if err := stor.CheckUsernamePassword(username, password, id); err != nil {
-			loginTemplate.Execute(w, map[string]string{"ID": id, "Error": err.Error(), "Protocol": "OIDC"})
+			renderLogin(w, s.sqliteStore, id, err.Error(), "OIDC")
 			return
 		}
 		http.Redirect(w, r, authCallbackURL(r.Context(), id), http.StatusFound)
@@ -882,9 +943,7 @@ func runSAML() {
 
 	// Login - shared between SAML and Go
 	s.router.Get("/login/username", func(w http.ResponseWriter, r *http.Request) {
-		loginTemplate.Execute(w, map[string]string{
-			"ID": r.URL.Query().Get("authRequestID"), "Error": "", "Protocol": "SAML",
-		})
+		renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "SAML")
 	})
 	s.router.Post("/login/username", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
@@ -894,9 +953,7 @@ func runSAML() {
 
 		user := s.sqliteStore.GetUserByUsername(username)
 		if user == nil || user.Password != password {
-			loginTemplate.Execute(w, map[string]string{
-				"ID": authReqID, "Error": "Invalid username or password", "Protocol": "SAML",
-			})
+			renderLogin(w, s.sqliteStore, authReqID, "Invalid username or password", "SAML")
 			return
 		}
 
