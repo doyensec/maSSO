@@ -45,7 +45,7 @@ func verifyJWTHandler(w http.ResponseWriter, r *http.Request) {
 		writeVerifyError(w, "invalid request body")
 		return
 	}
-	idp, ok := idps[req.IdP]
+	idp, ok := getIdP(req.IdP)
 	if !ok {
 		writeVerifyError(w, "unknown idp")
 		return
@@ -169,7 +169,7 @@ func verifySAMLHandler(w http.ResponseWriter, r *http.Request) {
 		writeVerifyError(w, "invalid request body")
 		return
 	}
-	idp, ok := idps[req.IdP]
+	idp, ok := getIdP(req.IdP)
 	if !ok {
 		writeVerifyError(w, "unknown idp")
 		return

@@ -72,7 +72,89 @@ var (
 	sessions   sync.Map // sessionID -> *Session
 	discoCache sync.Map // idpKey -> *OIDCDiscovery
 	logger     *slog.Logger
+
+	// idpsMu guards idps: the CLI flags only seed initial values now - the
+	// Settings tab in the UI lets an operator repoint "a"/"b" at different
+	// maSSO instances at runtime (POST /api/config), so every read/write
+	// after startup goes through getIdP/allIdPs/applyIdPConfig below.
+	idpsMu sync.RWMutex
 )
+
+// getIdP returns a copy of the current config for the given key ("a" or "b").
+func getIdP(key string) (IdP, bool) {
+	idpsMu.RLock()
+	defer idpsMu.RUnlock()
+	i, ok := idps[key]
+	return i, ok
+}
+
+// allIdPs returns a snapshot of both IdPs in display order.
+func allIdPs() []IdP {
+	idpsMu.RLock()
+	defer idpsMu.RUnlock()
+	out := make([]IdP, 0, len(idpOrder))
+	for _, k := range idpOrder {
+		out = append(out, idps[k])
+	}
+	return out
+}
+
+// idpUpdate is one entry of a POST /api/config request body.
+type idpUpdate struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Base  string `json:"base"`
+	Color string `json:"color"`
+}
+
+// normalizeBase trims whitespace/trailing slash and requires an http(s) URL
+// with a host, so a typo'd Settings-tab entry fails fast instead of silently
+// producing an unreachable IdP.
+func normalizeBase(raw string) (string, error) {
+	b := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if b == "" {
+		return "", fmt.Errorf("base URL is required")
+	}
+	u, err := url.Parse(b)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("invalid URL %q (must be a full http:// or https:// URL)", raw)
+	}
+	return b, nil
+}
+
+// applyIdPConfig validates every update before applying any of them, so a bad
+// entry for "b" never leaves "a" partially updated.
+func applyIdPConfig(updates []idpUpdate) error {
+	type pending struct{ key, name, base, color string }
+	toApply := make([]pending, 0, len(updates))
+	for _, u := range updates {
+		if u.Key != "a" && u.Key != "b" {
+			return fmt.Errorf("unknown idp key %q (must be \"a\" or \"b\")", u.Key)
+		}
+		base, err := normalizeBase(u.Base)
+		if err != nil {
+			return fmt.Errorf("idp %s: %w", u.Key, err)
+		}
+		toApply = append(toApply, pending{u.Key, strings.TrimSpace(u.Name), base, strings.TrimSpace(u.Color)})
+	}
+
+	idpsMu.Lock()
+	for _, p := range toApply {
+		cur := idps[p.key]
+		cur.Key = p.key
+		cur.Base = p.base
+		if p.name != "" {
+			cur.Name = p.name
+		}
+		if p.color != "" {
+			cur.Color = p.color
+		}
+		idps[p.key] = cur
+		discoCache.Delete(p.key) // stale OIDC discovery doc would point at the old base
+	}
+	idpsMu.Unlock()
+	return nil
+}
 
 func main() {
 	portFlag := flag.String("port", "9999", "Port for the SP (default 9999 matches maSSO's default client redirect URI)")
@@ -189,8 +271,7 @@ func idpFromQuery(r *http.Request) (IdP, bool) {
 	if key == "" {
 		key = "a"
 	}
-	idp, ok := idps[key]
-	return idp, ok
+	return getIdP(key)
 }
 
 // ─── OIDC ────────────────────────────────────────────────────────────────────
@@ -273,7 +354,11 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no active OIDC session - start login again", http.StatusBadRequest)
 		return
 	}
-	idp := idps[sess.IdPKey]
+	idp, ok := getIdP(sess.IdPKey)
+	if !ok {
+		http.Error(w, "unknown idp "+sess.IdPKey, http.StatusBadRequest)
+		return
+	}
 
 	if got := r.URL.Query().Get("state"); got != sess.State {
 		http.Error(w, fmt.Sprintf("state mismatch: expected %q got %q", sess.State, got), http.StatusBadRequest)
@@ -763,19 +848,33 @@ func probeOnce(url string) (ok bool, err error) {
 	return resp.StatusCode == http.StatusOK, nil
 }
 
-// probeBoth probes both protocols for a base URL and returns the first error seen.
-func probeBoth(base string) (oidc, saml bool, firstErr error) {
-	if ok, e := probeOnce(base + "/.well-known/openid-configuration"); e == nil {
-		oidc = ok
-	} else if firstErr == nil {
-		firstErr = e
+// probeBoth probes both protocols for a base URL. When neither endpoint
+// responds, the error is reported against the base URL itself rather than
+// naming whichever endpoint (OIDC discovery) happened to be checked first -
+// a DNS/connection failure hits both endpoints identically, so blaming
+// ".well-known/openid-configuration" specifically is misleading when the
+// target is actually a SAML-only instance.
+func probeBoth(base string) (oidc, saml bool, err error) {
+	oidcOK, oidcErr := probeOnce(base + "/.well-known/openid-configuration")
+	samlOK, samlErr := probeOnce(base + "/metadata")
+	oidc, saml = oidcOK, samlOK
+	if oidc || saml {
+		return oidc, saml, nil
 	}
-	if ok, e := probeOnce(base + "/metadata"); e == nil {
-		saml = ok
-	} else if firstErr == nil {
-		firstErr = e
+	// Neither endpoint responded - report once, against the base URL, using
+	// whichever probe actually errored (both usually carry the same
+	// underlying connection error since it's the same host).
+	rawErr := oidcErr
+	if rawErr == nil {
+		rawErr = samlErr
 	}
-	return
+	if rawErr == nil {
+		return false, false, fmt.Errorf("unreachable at %s: no response from OIDC or SAML endpoint", base)
+	}
+	if ue, ok := rawErr.(*url.Error); ok {
+		return false, false, fmt.Errorf("unreachable at %s: %w", base, ue.Err)
+	}
+	return false, false, fmt.Errorf("unreachable at %s: %w", base, rawErr)
 }
 
 // detectProtocols probes an IdP to see which protocol it currently serves. maSSO
@@ -800,8 +899,28 @@ func detectProtocols(idp IdP) (oidc, saml bool, probeErr string) {
 	return o, s, probeErr
 }
 
+// configAPIHandler serves the SP's own config plus live per-IdP reachability
+// (GET), and lets the Settings tab repoint "a"/"b" at different maSSO base
+// URLs at runtime (POST) instead of requiring a restart with new --idp-a/--idp-b
+// flags. POST falls through to the same GET response so the UI gets an
+// immediate reachability probe against the newly-saved URLs.
 func configAPIHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodPost {
+		var req struct {
+			IdPs []idpUpdate `json:"idps"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, "invalid JSON: "+err.Error()), http.StatusBadRequest)
+			return
+		}
+		if err := applyIdPConfig(req.IdPs); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+			return
+		}
+		logger.Info("IdP config updated via Settings tab")
+	}
 
 	type idpView struct {
 		IdP
@@ -811,8 +930,7 @@ func configAPIHandler(w http.ResponseWriter, r *http.Request) {
 		Error     string `json:"error,omitempty"` // probe error, if unreachable
 	}
 	var list []idpView
-	for _, k := range idpOrder {
-		idp := idps[k]
+	for _, idp := range allIdPs() {
 		oidc, saml, probeErr := detectProtocols(idp)
 		list = append(list, idpView{IdP: idp, OIDC: oidc, SAML: saml, Reachable: oidc || saml, Error: probeErr})
 	}

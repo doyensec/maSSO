@@ -34,6 +34,9 @@ Then open <http://localhost:9999> and pick an IdP + protocol.
 
 ### Flags
 
+These only seed the **initial** values — the **Settings** tab (below) can repoint
+`a`/`b` at any URL at runtime, no restart needed.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `--port` | `9999` | SP port. `9999` matches maSSO's default client redirect URI, so OIDC works with no extra setup. |
@@ -43,6 +46,24 @@ Then open <http://localhost:9999> and pick an IdP + protocol.
 | `--name-b` | `Contoso Corp` | Display name for IdP B |
 | `--client-id` | `web` | OIDC client ID (shared across both duo instances) |
 | `--client-secret` | `secret` | OIDC client secret |
+
+## Settings tab
+
+Instead of restarting `duo-sp` with new `--idp-a`/`--idp-b`/`--name-a`/`--name-b`
+flags, open the **Settings** tab and edit each IdP's display name and base URL
+directly, then click **Save**. This is the easiest way to point the SP at:
+
+- A maSSO instance on non-default ports (e.g. `--port-b` overridden).
+- Two `https://*.trycloudflare.com` tunnel URLs when testing `--duo --cloudflared`
+  (Docker or local) — paste each instance's live tunnel URL from the maSSO startup
+  banner or `/dashboard/api/info`.
+- A maSSO instance running in a container reached through a mapped host port that
+  differs from the container's internal port.
+
+Saving re-probes both URLs immediately and shows OIDC/SAML reachability inline, so
+you'll know right away if a URL is wrong. The change applies instantly to the next
+login and to the Verifier tab; no restart, and no CLI flags required at all if you
+just leave the defaults and reconfigure from the UI on first load.
 
 ## Testing OIDC duo
 

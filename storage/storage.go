@@ -99,7 +99,15 @@ func (s *publicKey) Key() any {
 }
 
 func NewStorage(userStore UserStore) *Storage {
-	return NewStorageWithClients(userStore, clients)
+	// Copy the package-level baseline registry instead of sharing it: duo mode
+	// constructs two Storage instances (IdP A and IdP B) from this same
+	// function, and a shared map would let a client dynamically registered
+	// (RFC 7591 /register) on one instance leak into the other.
+	clientsCopy := make(map[string]*Client, len(clients))
+	for id, c := range clients {
+		clientsCopy[id] = c
+	}
+	return NewStorageWithClients(userStore, clientsCopy)
 }
 
 func NewStorageWithClients(userStore UserStore, clients map[string]*Client) *Storage {

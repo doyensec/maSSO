@@ -1226,6 +1226,8 @@
             <span class="alert-dot"></span>
             <span id="intercept-alert-text">1 request waiting</span>
         </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="notif-mute-btn" style="display:none;font-size:11px;"
+            title="Control desktop notifications for pending intercepts" aria-label="Control intercept notifications">Mute</button>
         <button class="btn btn-ghost btn-sm" id="toggle-intercepts" onclick="toggleInterceptPanel()"
             style="margin-left:auto;">Intercepted Flows &#9656;</button>
     </div>
@@ -2750,8 +2752,14 @@
         }
 
         // ═══════════════════════ NOTIFICATIONS ═══════════════════════
+        // Mute state (NOTIF_USER_OPTOUT_KEY) is a single per-browser localStorage
+        // flag, not scoped to a duo-mode instance - intercepts from either IdP A or
+        // IdP B flow through the same WebSocket message handler below and call
+        // notifyIntercept() the same way, so muting applies uniformly regardless of
+        // which IdP pill is selected or which instance the intercept came from.
 
         const NOTIF_DISMISSED_KEY = 'massoNotifPromptDismissed';
+        const NOTIF_USER_OPTOUT_KEY = 'massoNotifUserOptOut';
         let notifPermission = ('Notification' in window) ? Notification.permission : 'denied';
 
         (function initNotifPrompt() {
@@ -2772,20 +2780,48 @@
                 }
             }
             sync();
+            function syncNotifMuteButton() {
+                const b = document.getElementById('notif-mute-btn');
+                if (!b || !('Notification' in window)) return;
+                if (Notification.permission !== 'granted') {
+                    b.style.display = 'none';
+                    return;
+                }
+                b.style.display = 'inline-block';
+                const off = (function () { try { return localStorage.getItem(NOTIF_USER_OPTOUT_KEY) === '1'; } catch (e) { return false; } })();
+                b.textContent = off ? 'Enable notifications' : 'Mute notifications';
+                b.title = off
+                    ? 'Show desktop notifications again when an intercept is waiting'
+                    : 'Stop desktop notifications (you can re-enable here anytime)';
+                b.setAttribute('aria-label', off ? 'Enable browser notifications for intercepts' : 'Mute browser notifications for intercepts');
+            }
             document.getElementById('notif-prompt-enable').addEventListener('click', function () {
                 Notification.requestPermission().then(function (p) {
                     notifPermission = p;
+                    if (p === 'granted') {
+                        try { localStorage.setItem(NOTIF_USER_OPTOUT_KEY, '0'); } catch (e) { }
+                    }
                     bar.classList.remove('visible');
+                    syncNotifMuteButton();
                 });
             });
             document.getElementById('notif-prompt-dismiss').addEventListener('click', function () {
                 try { localStorage.setItem(NOTIF_DISMISSED_KEY, '1'); } catch (e) { }
                 bar.classList.remove('visible');
             });
+            document.getElementById('notif-mute-btn').addEventListener('click', function () {
+                const off = (function () { try { return localStorage.getItem(NOTIF_USER_OPTOUT_KEY) === '1'; } catch (e) { return false; } })();
+                try { localStorage.setItem(NOTIF_USER_OPTOUT_KEY, off ? '0' : '1'); } catch (e) { }
+                syncNotifMuteButton();
+            });
+            syncNotifMuteButton();
         })();
 
         function notifyIntercept(req) {
             if (!('Notification' in window) || notifPermission !== 'granted') return;
+            try {
+                if (localStorage.getItem(NOTIF_USER_OPTOUT_KEY) === '1') return;
+            } catch (e) { }
             new Notification('maSSO - request waiting', {
                 body: req.method + ' ' + req.path + '\nID: ' + req.id,
                 icon: '',

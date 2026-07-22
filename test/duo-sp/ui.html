@@ -170,6 +170,7 @@
         let activeTab = 'login';
         let cfgCache = null, lastSess = { authenticated: false };
         let vType = 'jwt', vIdp = 'a', vInput = '', vResult = null;
+        let settingsSaving = false, settingsError = null, settingsSaved = false;
 
         async function load() {
             const [cfg, sess] = await Promise.all([
@@ -186,9 +187,10 @@
             const tabs = `<div class="tabs">
                 <button class="tab ${activeTab === 'login' ? 'active' : ''}" onclick="switchTab('login')">Login</button>
                 <button class="tab ${activeTab === 'verify' ? 'active' : ''}" onclick="switchTab('verify')">Verifier</button>
+                <button class="tab ${activeTab === 'settings' ? 'active' : ''}" onclick="switchTab('settings')">Settings</button>
             </div>`;
-            const body = activeTab === 'verify'
-                ? renderVerifier(cfg)
+            const body = activeTab === 'verify' ? renderVerifier(cfg)
+                : activeTab === 'settings' ? renderSettings(cfg)
                 : (sess.authenticated ? renderSession(sess, cfg) : renderLogin(cfg));
             document.getElementById('app').innerHTML = tabs + body;
         }
@@ -253,6 +255,78 @@
             } catch (e) {
                 vResult = { ok: false, checks: [{ name: 'Error', passed: false, detail: String(e) }] };
             }
+            render();
+        }
+
+        function renderSettings(cfg) {
+            const rows = (cfg.idps || []).map(function (idp) {
+                return `
+                <div class="idp-block" style="border-color:${idp.color}55">
+                    <div class="idp-title"><span class="dot" style="background:${idp.color}"></span>IdP ${idp.key.toUpperCase()}
+                        <span class="proto-pill" style="color:${idp.color};margin-left:4px">${idp.reachable ? (idp.oidc ? 'OIDC' : 'SAML') : 'offline'}</span></div>
+                    <label class="hint" style="display:block;margin:0 0 4px">Display name</label>
+                    <input type="text" id="set-name-${idp.key}" value="${esc(idp.name)}"
+                        style="width:100%;box-sizing:border-box;background:#0a0805;border:1px solid var(--border);border-radius:8px;color:var(--text);font:inherit;padding:9px 12px;margin-bottom:10px">
+                    <label class="hint" style="display:block;margin:0 0 4px">Base URL (no trailing slash, e.g. http://localhost:8081 or a trycloudflare.com tunnel)</label>
+                    <input type="text" id="set-base-${idp.key}" value="${esc(idp.base)}" spellcheck="false"
+                        style="width:100%;box-sizing:border-box;background:#0a0805;border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--mono);font-size:13px;padding:9px 12px;margin-bottom:6px">
+                    ${idp.reachable
+                        ? `<div style="font-size:12px;color:var(--ok)">reachable · ${idp.oidc ? 'OIDC discovery ok' : 'SAML metadata ok'}</div>`
+                        : `<div style="font-size:12px;color:var(--bad)">not reachable${idp.error ? ' · ' + esc(idp.error) : ''}</div>`}
+                </div>`;
+            }).join('');
+
+            const banner = settingsError
+                ? `<div class="banner" style="border-color:var(--bad);background:#3b121230"><span class="who" style="font-size:14px;color:var(--bad)">${esc(settingsError)}</span></div>`
+                : settingsSaved
+                    ? `<div class="banner" style="border-color:var(--ok);background:#123b2130"><span class="who" style="font-size:14px;color:var(--ok)">✓ Saved — reachability re-checked below</span></div>`
+                    : '';
+
+            return `
+            <div class="card">
+                <h2>Configure the two IdPs</h2>
+                <p class="muted" style="margin:6px 0 14px">
+                    Point "a" and "b" at any two maSSO duo instances - local ports, or two
+                    <code>trycloudflare.com</code> tunnel URLs - without restarting duo-sp.
+                    Takes effect immediately for the next login and the Verifier tab.
+                </p>
+                ${banner}
+                <div class="login-grid">${rows}</div>
+                <div class="btn-row" style="max-width:200px;margin-top:16px">
+                    <button onclick="saveSettings()" ${settingsSaving ? 'disabled' : ''}>${settingsSaving ? 'Saving…' : 'Save'}</button>
+                </div>
+            </div>`;
+        }
+
+        async function saveSettings() {
+            const keys = (cfgCache.idps || []).map(function (i) { return i.key; });
+            const idpsPayload = keys.map(function (k) {
+                return {
+                    key: k,
+                    name: document.getElementById('set-name-' + k).value,
+                    base: document.getElementById('set-base-' + k).value,
+                };
+            });
+            settingsSaving = true;
+            settingsError = null;
+            settingsSaved = false;
+            render();
+            try {
+                const resp = await fetch('/api/config', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ idps: idpsPayload }),
+                });
+                const body = await resp.json();
+                if (!resp.ok) {
+                    settingsError = body.error || ('save failed: HTTP ' + resp.status);
+                } else {
+                    cfgCache = body;
+                    settingsSaved = true;
+                }
+            } catch (e) {
+                settingsError = String(e);
+            }
+            settingsSaving = false;
             render();
         }
 

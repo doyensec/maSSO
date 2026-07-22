@@ -6,6 +6,8 @@ services:
     environment:
       # Default 0 (like local runs without --cloudflared); set 1 for in-container Quick Tunnel
       MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
+      # Default 0 (single IdP); set 1 to run two independent IdP instances (--duo)
+      MASSO_DUO: "${MASSO_DUO:-0}"
     command:
       - oidc
       - --issuer
@@ -18,6 +20,7 @@ services:
       - "${OIDC_REDIRECT_URI:-http://localhost:9999/callback}"
     ports:
       - "${MASSO_PORT:-8081}:8081"       # IdP endpoints - expose via tunnel
+      - "${MASSO_PORT_B:-8083}:8083"     # IdP B endpoints (duo mode only; unused otherwise)
       - "127.0.0.1:${MASSO_DASH_PORT:-8082}:8082"  # Dashboard - keep local
     volumes:
       - masso-oidc-data:/app/data
@@ -31,6 +34,8 @@ services:
     environment:
       # Default 0 (like local runs without --cloudflared); set 1 for in-container Quick Tunnel
       MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
+      # Default 0 (single IdP); set 1 to run two independent IdP instances (--duo)
+      MASSO_DUO: "${MASSO_DUO:-0}"
     command:
       - saml
       - --issuer
@@ -41,6 +46,7 @@ services:
       - "${SAML_AUDIENCE:-}"
     ports:
       - "${MASSO_PORT:-8081}:8081"       # IdP endpoints - expose via tunnel
+      - "${MASSO_PORT_B:-8083}:8083"     # IdP B endpoints (duo mode only; unused otherwise)
       - "127.0.0.1:${MASSO_DASH_PORT:-8082}:8082"  # Dashboard - keep local
     volumes:
       - masso-saml-data:/app/data

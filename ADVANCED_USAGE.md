@@ -236,12 +236,16 @@ cd test/duo-sp && go build -o duo-sp . && ./duo-sp    # open http://localhost:99
 cd test/duo-sp && ./duo-sp
 ```
 
-See `test/duo-sp/README.md` for details.
+The `--idp-a`/`--idp-b`/`--name-a`/`--name-b` flags only seed initial values - the
+SP's **Settings** tab lets you repoint either IdP at any URL (different ports,
+container-mapped ports, or a `trycloudflare.com` tunnel) at runtime, with no
+restart. See `test/duo-sp/README.md` for details.
 
 ### Limitations
 
 - **Persisted endpoint config and OIDC settings are stored and restored per instance.** Each IdP keeps its own endpoint modes (mock / intercept / mock response), SAML config, and OIDC token settings, keyed by instance index in SQLite. Changing a setting on one IdP never affects the other, and each instance reloads exactly its own configuration on restart. Single mode uses instance 0's config, so duo-mode edits to IdP B do not leak into a later single-mode run.
 - **OIDC client config** (client ID, secret, redirect URIs) is shared in SQLite. Both instances serve the same registered clients. Configure per-instance redirect URIs via the **Settings → OIDC Client** panel after startup.
+- **Dynamically-registered clients (RFC 7591 `/register`) are per-instance, not shared** - a client registered on IdP A is invisible to IdP B's `/register/{client_id}` and vice versa. This is the opposite of the static/dashboard-managed clients above; it matters for testing dynamic-registration flows where the SP under test is expected to keep separate client registrations per organization.
 - **`--cloudflared` tunnels both IdPs** (see [Ports and issuers in duo mode](#ports-and-issuers-in-duo-mode) above); selecting an IdP in the dashboard shows that instance's real issuer, so each IdP's public tunnel URL is visible from the single dashboard.
 
 ---
