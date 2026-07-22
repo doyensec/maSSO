@@ -4,6 +4,10 @@ All notable changes to MASSO are documented here. The project follows semantic v
 
 ## Unreleased
 
+### Dashboard
+
+- **Fix**: restored the header **"Mute notifications" toggle** for pending-intercept desktop notifications, dropped in an earlier duo-mode/Signer-tab commit. Lets you quiet notifications after granting browser permission, without revoking OS-level permission. Not instance-scoped — muting applies uniformly across single mode and both duo-mode IdPs, since intercepts from either instance flow through the same notification path.
+
 ### Signer Tab
 
 - **OIDC JWT signer**: sign arbitrary JSON claim sets with maSSO's RSA private key (RS256) directly from the dashboard — no active flow required. The resulting JWT passes SP signature verification because the matching public key is served at `/keys`.
@@ -27,6 +31,8 @@ All notable changes to MASSO are documented here. The project follows semantic v
 - **`--cloudflared` tunnels both IdPs**: duo mode establishes a separate Cloudflare Quick Tunnel per instance, so IdP A and IdP B each get their own public `https://<name>.trycloudflare.com/` issuer. IdP A's tunnel is required; IdP B's is best-effort and falls back to `http://localhost:<port-b>/` with a warning if it cannot be established. Both tunnels are terminated on shutdown.
 - **Per-instance issuer in the dashboard**: `/dashboard/api/info` and `/dashboard/api/instances` now report each instance's own `issuer` and `issuer_source`, and selecting an IdP shows its real issuer (its own tunnel URL in cloudflared mode) in the Settings tab instead of a fabricated `http://localhost:<port>/`.
 - **Login page is IdP-aware in duo mode**: each instance's sign-in page shows the IdP name above the maSSO logo and themes the page (accent border, buttons, focus) with that IdP's color, so testers always know which org they are authenticating against. The "Pick test account" shortcut now sits above the credential form with an "OR" divider making clear that username/password is the alternative.
+- **Fix**: dynamically-registered OIDC clients (RFC 7591 `/register`) were visible from **both** duo instances instead of being isolated per IdP — `storage.NewStorage()` shared one package-level client map across instance A and B's `Storage` objects. Each instance now gets its own copy, so a client registered on IdP B's `/register` correctly 404s on IdP A's `/register/{client_id}` and vice versa.
+- **Docker Compose**: `MASSO_DUO=1` (with optional `MASSO_PORT_B`, default `8083`) starts duo mode from `docker-compose.yml`/`docker run` — the entrypoint adds `--duo --port-b`, and both `oidc`/`saml` services already publish the matching port mapping (unused when `MASSO_DUO` is unset). See [USE_AS_DOCKER.md](USE_AS_DOCKER.md#duo-mode).
 
 ### Protocol / IdP
 
@@ -35,6 +41,11 @@ All notable changes to MASSO are documented here. The project follows semantic v
 - **`groups` scope**: userinfo, ID token / access token private claims, and `GroupsForUser()` (`storage/groups.go`).
 - **Token endpoint auth methods** in metadata: `none`, `client_secret_basic`, `client_secret_post`, `private_key_jwt` to match the provider configuration.
 - **Metadata self-check** and **drift** helpers in `oidcmeta` (tests assert auxiliary metadata ↔ synthetic discovery for URL and scope/auth fields).
+
+### Test Clients
+
+- **`test/duo-sp` Settings tab**: the `--idp-a`/`--idp-b`/`--name-a`/`--name-b` flags now only seed initial values — a new Settings tab lets you repoint either IdP at any base URL (different ports, container-mapped ports, or a `trycloudflare.com` tunnel) at runtime from the UI, with live reachability feedback and no restart required.
+- **Fix**: reachability probing (`probeBoth`) always checked both the OIDC discovery and SAML metadata endpoints, but when a base URL was totally unreachable it only ever surfaced the OIDC-shaped error — misleading when the target instance is actually SAML-only. Errors are now reported against the base URL itself (`unreachable at <base>: <raw dial error>`) instead of naming whichever endpoint happened to be probed first.
 
 ### Operations
 

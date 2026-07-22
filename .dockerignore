@@ -2,10 +2,14 @@
 .gitignore
 
 # Runtime-generated files - live in the Docker volume
-data.db
+# Wildcarded (not literal filenames) so duo mode's second cert/key pair
+# (idp-b-public-cert.pem / idp-b-private-key.pem) is caught too - the
+# Dockerfile COPYs saml-engine/ straight into the final image, so any
+# locally-generated key left on disk at build time would otherwise ship.
+data.db*
 crypto.key
-saml-engine/idp-public-cert.pem
-saml-engine/idp-private-key.pem
+saml-node-session-secret.txt
+saml-engine/*.pem
 
 # Node modules - reinstalled during Docker build
 saml-engine/node_modules
