@@ -270,11 +270,19 @@ func startQuickTunnel(port string) (string, *exec.Cmd, error) {
 	foundURL := make(chan string, 1)
 	go func() {
 		scanner := bufio.NewScanner(stderr)
+		sent := false
 		for scanner.Scan() {
-			if match := urlRegex.FindString(scanner.Text()); match != "" {
-				foundURL <- match
-				return
+			if !sent {
+				if match := urlRegex.FindString(scanner.Text()); match != "" {
+					foundURL <- match
+					sent = true
+				}
 			}
+			// Keep draining stderr for the life of the process even after the URL
+			// is found. cloudflared logs continuously (edge connections, keepalives);
+			// if we stopped reading, the ~64KB OS pipe buffer would eventually fill
+			// and cloudflared would block on write, stalling the tunnel. The loop
+			// ends when cloudflared exits and closes stderr.
 		}
 	}()
 
