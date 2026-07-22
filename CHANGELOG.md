@@ -4,6 +4,30 @@ All notable changes to MASSO are documented here. The project follows semantic v
 
 ## Unreleased
 
+### Signer Tab
+
+- **OIDC JWT signer**: sign arbitrary JSON claim sets with maSSO's RSA private key (RS256) directly from the dashboard — no active flow required. The resulting JWT passes SP signature verification because the matching public key is served at `/keys`.
+- **OIDC JWT verifier**: paste any JWT; maSSO checks structure, RS256 signature, `exp`, and `nbf`, and reports each check in a per-condition table.
+- **SAML assertion signer**: edit a raw SAML Assertion XML byte-for-byte and sign it via the Node.js SAML engine. Returns a base64-encoded `SAMLResponse` ready to POST to the SP.
+- **SAML assertion verifier**: paste a base64-encoded `SAMLResponse`; maSSO checks XML-DSIG signature, `NotOnOrAfter`, `NotBefore`, and `NameID` presence.
+- All four signer endpoints are also available per-instance in duo mode at `/dashboard/api/instances/{idx}/signer/*`.
+
+### Duo Mode
+
+- **`--duo` flag**: start two fully independent IdP instances from a single command. Supports both OIDC and SAML modes.
+- **`--port-b`**: port for the second IdP instance (defaults to `--port + 2`, skipping the default `--dash-port` slot). maSSO exits at startup if `--port-b` and `--dash-port` collide. In SAML mode, the second Node.js SAML engine binds to `--node-port + 1` automatically.
+- **`--name-a` / `--name-b`**: display labels for each instance in the dashboard (default: `IdP A`, `IdP B`).
+- **`--color-a` / `--color-b`**: hex accent colors for each instance in the dashboard (defaults: `#fe9832` amber, `#4a9eff` blue).
+- **Dashboard top bar** gains IdP selector pills in duo mode; clicking a pill switches all instance-specific panels (Endpoints, Intercept queue, Flow Log, Settings, Signer) to that instance and reconnects the WebSocket. Users and SCIM remain shared. A colored bar across the top of the tabs header tracks the selected instance's accent color.
+- **Independent signing keys per instance**: each IdP signs with its own key material — an OIDC RSA key with a distinct `kid` (served at that instance's `/keys`) and a separate SAML certificate/key (advertised in that instance's `/metadata`). The Signer tab signs with the selected instance's key. IdP A and IdP B never share a signing key.
+- **Per-instance API routes** registered at `/dashboard/api/instances/{idx}/...` and `/dashboard/ws/{idx}` — same handler surface as single mode, scoped to the selected instance engine.
+- **Combined flow log** at `/dashboard/api/instances/combined/flowlog` merges entries from all instances sorted by timestamp, each tagged with `instance_idx`, `instance_name`, and `instance_color`.
+- **Per-instance settings persistence**: endpoint configs (mode / mock / SAML config) and OIDC token settings are stored and restored separately per instance via an instance-keyed SQLite schema (`endpoint_configs` gains an `instance` column with `(instance, path)` primary key; OIDC config keyed per instance in `settings`). Edits to one IdP never clobber the other, and single mode uses instance 0 — so duo-mode edits do not leak into a later single-mode run. Legacy databases are migrated automatically, assigning existing rows to instance 0.
+- Both instances share the SQLite user database; test accounts need no duplication.
+- **`--cloudflared` tunnels both IdPs**: duo mode establishes a separate Cloudflare Quick Tunnel per instance, so IdP A and IdP B each get their own public `https://<name>.trycloudflare.com/` issuer. IdP A's tunnel is required; IdP B's is best-effort and falls back to `http://localhost:<port-b>/` with a warning if it cannot be established. Both tunnels are terminated on shutdown.
+- **Per-instance issuer in the dashboard**: `/dashboard/api/info` and `/dashboard/api/instances` now report each instance's own `issuer` and `issuer_source`, and selecting an IdP shows its real issuer (its own tunnel URL in cloudflared mode) in the Settings tab instead of a fabricated `http://localhost:<port>/`.
+- **Login page is IdP-aware in duo mode**: each instance's sign-in page shows the IdP name above the maSSO logo and themes the page (accent border, buttons, focus) with that IdP's color, so testers always know which org they are authenticating against. The "Pick test account" shortcut now sits above the credential form with an "OR" divider making clear that username/password is the alternative.
+
 ### Protocol / IdP
 
 - **Single source of truth** for `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` via the `oidcmeta` package; aligns with [zitadel/oidc](https://github.com/zitadel/oidc) routes (including **revocation at `/revoke`**, not `/oauth/revoke`, matching the embedded provider).

@@ -10,12 +10,12 @@ const (
 	PathOpenIDConfiguration = ".well-known/openid-configuration"
 	PathAuthServerMetadata  = ".well-known/oauth-authorization-server"
 	PathProtectedResource   = ".well-known/oauth-protected-resource"
-	PathAuthorize             = "authorize"
-	PathToken                 = "oauth/token"
-	PathUserInfo              = "userinfo"
-	PathKeys                  = "keys"
-	PathRegister              = "register"
-	PathIntrospect = "oauth/introspect"
+	PathAuthorize           = "authorize"
+	PathToken               = "oauth/token"
+	PathUserInfo            = "userinfo"
+	PathKeys                = "keys"
+	PathRegister            = "register"
+	PathIntrospect          = "oauth/introspect"
 	// zitadel default revocation path (see [op.defaultRevocationEndpoint] = "revoke", not oauth/revoke)
 	PathRevoke     = "revoke"
 	PathDeviceAuth = "device_authorization"
@@ -54,15 +54,15 @@ func NewEndpoints(issuer string) Endpoints {
 		TokenEndpoint:          j(PathToken),
 		UserInfoEndpoint:       j(PathUserInfo),
 		JWKSURI:                j(PathKeys),
-		RegistrationEndpoint:  j(PathRegister),
-		RevocationEndpoint:    j(PathRevoke),
-		IntrospectionEndpoint: j(PathIntrospect),
-		EndSessionEndpoint:    j(PathEndSession),
-		DeviceAuthEndpoint:    j(PathDeviceAuth),
-		PAREndpoint:           j(PathPAR),
+		RegistrationEndpoint:   j(PathRegister),
+		RevocationEndpoint:     j(PathRevoke),
+		IntrospectionEndpoint:  j(PathIntrospect),
+		EndSessionEndpoint:     j(PathEndSession),
+		DeviceAuthEndpoint:     j(PathDeviceAuth),
+		PAREndpoint:            j(PathPAR),
 		OpenIDConfigurationURL: issuer + PathOpenIDConfiguration,
-		AuthServerMetadataURL:    issuer + PathAuthServerMetadata,
-		ProtectedResourceURL:     issuer + PathProtectedResource,
+		AuthServerMetadataURL:  issuer + PathAuthServerMetadata,
+		ProtectedResourceURL:   issuer + PathProtectedResource,
 	}
 }
 
@@ -82,22 +82,22 @@ func CodeChallengeMethodsSupported() []string {
 func OAuthAuthorizationServer(issuer string) map[string]any {
 	e := NewEndpoints(issuer)
 	return map[string]any{
-		"issuer":                 e.Issuer,
-		"authorization_endpoint": e.AuthorizationEndpoint,
-		"token_endpoint":         e.TokenEndpoint,
-		"userinfo_endpoint":     e.UserInfoEndpoint,
-		"jwks_uri":               e.JWKSURI,
-		"registration_endpoint":  e.RegistrationEndpoint,
-		"revocation_endpoint":     e.RevocationEndpoint,
-		"introspection_endpoint":  e.IntrospectionEndpoint,
-		"end_session_endpoint":    e.EndSessionEndpoint,
+		"issuer":                                e.Issuer,
+		"authorization_endpoint":                e.AuthorizationEndpoint,
+		"token_endpoint":                        e.TokenEndpoint,
+		"userinfo_endpoint":                     e.UserInfoEndpoint,
+		"jwks_uri":                              e.JWKSURI,
+		"registration_endpoint":                 e.RegistrationEndpoint,
+		"revocation_endpoint":                   e.RevocationEndpoint,
+		"introspection_endpoint":                e.IntrospectionEndpoint,
+		"end_session_endpoint":                  e.EndSessionEndpoint,
 		"device_authorization_endpoint":         e.DeviceAuthEndpoint,
 		"pushed_authorization_request_endpoint": e.PAREndpoint,
-		"scopes_supported":                       PublicAuthorizationServerScopeStrings(),
-		"response_types_supported":               ResponseTypeStrings(),
-		"grant_types_supported":                  GrantTypeStrings(),
-		"token_endpoint_auth_methods_supported":  TokenEndpointAuthMethodStrings(),
-		"code_challenge_methods_supported":        CodeChallengeMethodsSupported(),
+		"scopes_supported":                      PublicAuthorizationServerScopeStrings(),
+		"response_types_supported":              ResponseTypeStrings(),
+		"grant_types_supported":                 GrantTypeStrings(),
+		"token_endpoint_auth_methods_supported": TokenEndpointAuthMethodStrings(),
+		"code_challenge_methods_supported":      CodeChallengeMethodsSupported(),
 	}
 }
 

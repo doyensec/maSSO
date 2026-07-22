@@ -245,12 +245,12 @@ func DynamicWebClient(id, secret string, redirectURIs []string) *Client {
 		redirectURIGlobs:   globs,
 		redirectURIRegexes: regexes,
 		applicationType:    op.ApplicationTypeWeb,
-		authMethod:      oidc.AuthMethodBasic,
-		loginURL:        defaultLoginURL,
-		responseTypes:   []oidc.ResponseType{oidc.ResponseTypeCode},
-		grantTypes:      []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken},
-		accessTokenType: op.AccessTokenTypeBearer,
-		devMode:         true,
+		authMethod:         oidc.AuthMethodBasic,
+		loginURL:           defaultLoginURL,
+		responseTypes:      []oidc.ResponseType{oidc.ResponseTypeCode},
+		grantTypes:         []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken},
+		accessTokenType:    op.AccessTokenTypeBearer,
+		devMode:            true,
 	}
 }
 

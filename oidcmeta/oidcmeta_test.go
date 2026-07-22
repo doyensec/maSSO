@@ -19,16 +19,16 @@ func minimalDiscovery(issuer string) []byte {
 	aux := OAuthAuthorizationServer(issuer)
 	// zitadel discovery for our Config uses the same URL strings; scopes/auth must match.
 	disc := map[string]any{
-		"issuer": e.Issuer,
-		"authorization_endpoint": e.AuthorizationEndpoint,
-		"token_endpoint":         e.TokenEndpoint,
-		"userinfo_endpoint":      e.UserInfoEndpoint,
-		"jwks_uri":               e.JWKSURI,
-		"introspection_endpoint":  e.IntrospectionEndpoint,
-		"revocation_endpoint":     e.RevocationEndpoint,
-		"end_session_endpoint":   e.EndSessionEndpoint,
-		"device_authorization_endpoint": e.DeviceAuthEndpoint,
-		"scopes_supported":        toIface(aux["scopes_supported"].([]string)),
+		"issuer":                                e.Issuer,
+		"authorization_endpoint":                e.AuthorizationEndpoint,
+		"token_endpoint":                        e.TokenEndpoint,
+		"userinfo_endpoint":                     e.UserInfoEndpoint,
+		"jwks_uri":                              e.JWKSURI,
+		"introspection_endpoint":                e.IntrospectionEndpoint,
+		"revocation_endpoint":                   e.RevocationEndpoint,
+		"end_session_endpoint":                  e.EndSessionEndpoint,
+		"device_authorization_endpoint":         e.DeviceAuthEndpoint,
+		"scopes_supported":                      toIface(aux["scopes_supported"].([]string)),
 		"token_endpoint_auth_methods_supported": toIface(aux["token_endpoint_auth_methods_supported"].([]string)),
 	}
 	b, _ := json.Marshal(disc)

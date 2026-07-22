@@ -92,7 +92,7 @@ module.exports.parseSamlRequest = function(req, samlRequest, type, options, call
 
     if (input[0] === 60) {  // open tag
       // content is just encoded, not zipped
-      const xml = new xmldom.DOMParser().parseFromString(input.toString());
+      const xml = new xmldom.DOMParser().parseFromString(input.toString(), 'application/xml');
       if (!xml || !xml.documentElement) {
         return callback(new Error('Invalid SAML Request'));
       }
@@ -110,7 +110,7 @@ module.exports.parseSamlRequest = function(req, samlRequest, type, options, call
 
         let xml = null;
       try{
-         xml = new xmldom.DOMParser().parseFromString(buffer.toString());
+         xml = new xmldom.DOMParser().parseFromString(buffer.toString(), 'application/xml');
       }
       catch(e) {
         return callback(new Error(e));

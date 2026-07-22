@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"masso/interceptor"
 	"log/slog"
+	"masso/interceptor"
 )
 
 func TestClientDo_getUsers(t *testing.T) {

@@ -32,10 +32,10 @@ var (
 var requestedScopes = []string{"openid", "profile", "email"}
 
 type ProtectedResourceMetadata struct {
-	Resource              string   `json:"resource"`
-	AuthorizationServers  []string `json:"authorization_servers"`
+	Resource               string   `json:"resource"`
+	AuthorizationServers   []string `json:"authorization_servers"`
 	BearerMethodsSupported []string `json:"bearer_methods_supported"`
-	ScopesSupported       []string `json:"scopes_supported"`
+	ScopesSupported        []string `json:"scopes_supported"`
 }
 
 type OAuthASMetadata struct {
@@ -53,11 +53,11 @@ type OAuthASMetadata struct {
 }
 
 type OIDCDiscovery struct {
-	Issuer                string   `json:"issuer"`
-	AuthorizationEndpoint string   `json:"authorization_endpoint"`
-	TokenEndpoint         string   `json:"token_endpoint"`
-	UserinfoEndpoint      string   `json:"userinfo_endpoint"`
-	JwksURI               string   `json:"jwks_uri"`
+	Issuer                string `json:"issuer"`
+	AuthorizationEndpoint string `json:"authorization_endpoint"`
+	TokenEndpoint         string `json:"token_endpoint"`
+	UserinfoEndpoint      string `json:"userinfo_endpoint"`
+	JwksURI               string `json:"jwks_uri"`
 }
 
 type TokenResponse struct {
@@ -105,12 +105,12 @@ type Session struct {
 
 	McpSessionID string
 
-	RawPRM       string
-	RawASMeta    string
-	RawOIDCDisc  string
-	PRM          *ProtectedResourceMetadata
-	ASMeta       *OAuthASMetadata
-	OIDCDisc     *OIDCDiscovery
+	RawPRM      string
+	RawASMeta   string
+	RawOIDCDisc string
+	PRM         *ProtectedResourceMetadata
+	ASMeta      *OAuthASMetadata
+	OIDCDisc    *OIDCDiscovery
 
 	Authenticated    bool
 	AuthTime         string

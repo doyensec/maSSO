@@ -91,7 +91,7 @@ module.exports.logout = function (options) {
 
     function parseAndValidate(err, buffer) {
       if (err) { return cb(err); }
-      var xml = new DOMParser().parseFromString(buffer.toString());
+      var xml = new DOMParser().parseFromString(buffer.toString(), 'application/xml');
       var parsedResponse = {};
 
       // status code

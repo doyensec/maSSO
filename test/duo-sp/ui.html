@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>duo-sp - maSSO Duo Service Provider</title>
+    <style>
+        :root {
+            --bg: #0d0b08;
+            --panel: #17130d;
+            --panel2: #201a11;
+            --border: #34291a;
+            --text: #f3ead9;
+            --muted: #9a8f7c;
+            --accent: #fe9832;
+            --ok: #4ec36f;
+            --bad: #ff5c5c;
+            --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 18px 28px;
+            border-bottom: 1px solid var(--border);
+            background: linear-gradient(180deg, #17130d, #120e09);
+        }
+
+        header .logo { font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+        header .logo span { color: var(--accent); }
+        header .tag { color: var(--muted); font-size: 13px; }
+
+        main { max-width: 980px; margin: 0 auto; padding: 28px; }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 22px 24px;
+            margin-bottom: 22px;
+        }
+
+        h2 { margin: 0 0 4px; font-size: 15px; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+
+        .login-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+
+        .idp-block {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            background: var(--panel2);
+        }
+
+        .idp-title { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 12px; }
+        .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+        .btn-row { display: flex; gap: 10px; }
+
+        button, .btn {
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+            border: none;
+            border-radius: 9px;
+            padding: 9px 16px;
+            color: #0d0b08;
+            background: var(--accent);
+            transition: filter .12s;
+            flex: 1;
+        }
+
+        button.oidc { background: #6bb6ff; }
+        button.saml { background: #c69cff; }
+        button:hover { filter: brightness(1.08); }
+
+        .btn-ghost {
+            background: transparent;
+            color: var(--muted);
+            border: 1px solid var(--border);
+        }
+
+        .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #221a10; gap: 20px; }
+        .row:last-child { border-bottom: none; }
+        .row .k { color: var(--muted); }
+        .row .v { font-family: var(--mono); font-size: 13px; text-align: right; word-break: break-all; }
+
+        .banner {
+            display: flex; align-items: center; gap: 12px;
+            padding: 14px 18px; border-radius: 12px; margin-bottom: 18px;
+            border: 1px solid var(--border);
+        }
+
+        .banner .who { font-size: 18px; font-weight: 800; }
+        .proto-pill {
+            font-size: 11px; font-weight: 800; letter-spacing: .5px;
+            padding: 3px 10px; border-radius: 20px; text-transform: uppercase;
+            background: #ffffff18;
+        }
+
+        .checks { margin-top: 8px; }
+        .check { display: flex; gap: 10px; padding: 5px 0; font-size: 13px; align-items: baseline; }
+        .check .badge { font-family: var(--mono); font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: 5px; }
+        .check.pass .badge { background: #123b21; color: var(--ok); }
+        .check.fail .badge { background: #3b1212; color: var(--bad); }
+        .check .cname { font-weight: 600; min-width: 150px; }
+        .check .cdetail { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+
+        pre {
+            background: #0a0805;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px;
+            overflow-x: auto;
+            font-family: var(--mono);
+            font-size: 12px;
+            color: #cdbfa6;
+            max-height: 340px;
+        }
+
+        details summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 6px 0; }
+        .flow-step { border-left: 2px solid var(--border); padding: 4px 0 4px 14px; margin: 8px 0; }
+        .flow-step .fstep { font-weight: 700; }
+        .flow-step .fmeta { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+        .muted { color: var(--muted); }
+        .hint { font-size: 13px; color: var(--muted); margin-top: 10px; }
+        code { font-family: var(--mono); background: #ffffff10; padding: 1px 5px; border-radius: 4px; }
+
+        .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+        .tab {
+            flex: 0 0 auto; background: var(--panel2); color: var(--muted);
+            border: 1px solid var(--border); padding: 8px 20px; border-radius: 9px;
+        }
+        .tab.active { background: var(--accent); color: #0d0b08; }
+        select {
+            font: inherit; background: var(--panel2); color: var(--text);
+            border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px;
+        }
+        textarea {
+            width: 100%; box-sizing: border-box; background: #0a0805;
+            border: 1px solid var(--border); border-radius: 8px; color: #cdbfa6;
+            font-family: var(--mono); font-size: 12px; padding: 12px; resize: vertical;
+        }
+        .v-controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+        .v-controls button { flex: 0 0 auto; max-width: 150px; }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div class="logo">duo<span>·</span>sp</div>
+        <div class="tag">Single Service Provider · two IdPs · OIDC + SAML</div>
+    </header>
+
+    <main id="app">
+        <div class="card"><span class="muted">Loading…</span></div>
+    </main>
+
+    <script>
+        // ── Tab + verifier state (kept across re-renders) ──
+        let activeTab = 'login';
+        let cfgCache = null, lastSess = { authenticated: false };
+        let vType = 'jwt', vIdp = 'a', vInput = '', vResult = null;
+
+        async function load() {
+            const [cfg, sess] = await Promise.all([
+                fetch('/api/config').then(r => r.json()),
+                fetch('/api/session').then(r => r.json()),
+            ]);
+            cfgCache = cfg;
+            lastSess = sess;
+            render();
+        }
+
+        function render() {
+            const cfg = cfgCache, sess = lastSess;
+            const tabs = `<div class="tabs">
+                <button class="tab ${activeTab === 'login' ? 'active' : ''}" onclick="switchTab('login')">Login</button>
+                <button class="tab ${activeTab === 'verify' ? 'active' : ''}" onclick="switchTab('verify')">Verifier</button>
+            </div>`;
+            const body = activeTab === 'verify'
+                ? renderVerifier(cfg)
+                : (sess.authenticated ? renderSession(sess, cfg) : renderLogin(cfg));
+            document.getElementById('app').innerHTML = tabs + body;
+        }
+
+        function switchTab(t) { activeTab = t; render(); }
+
+        function renderVerifier(cfg) {
+            const idpOpts = (cfg.idps || []).map(function (i) {
+                return `<option value="${i.key}" ${vIdp === i.key ? 'selected' : ''}>${esc(i.name)} (${esc(i.base)})</option>`;
+            }).join('');
+            const result = vResult ? renderVerifyResult(vResult)
+                : '<div class="muted">Paste a token/response and click Verify.</div>';
+            return `
+            <div class="card">
+                <h2>Verifier — check a signed credential against an IdP's key</h2>
+                <p class="muted" style="margin:6px 0 14px">
+                    Paste a signed <b>JWT</b> (OIDC) or a <b>SAML Response</b> (base64 or XML) from maSSO.
+                    The SP fetches the selected IdP's public key — JWKS for OIDC, the metadata signing
+                    certificate for SAML — and verifies the signature. A credential signed by the
+                    <i>other</i> IdP will fail: that's the point of duo mode.
+                </p>
+                <div class="v-controls">
+                    <select id="v-type">
+                        <option value="jwt" ${vType === 'jwt' ? 'selected' : ''}>JWT (OIDC)</option>
+                        <option value="saml" ${vType === 'saml' ? 'selected' : ''}>SAML Response</option>
+                    </select>
+                    <select id="v-idp">${idpOpts}</select>
+                    <button onclick="runVerify()">Verify</button>
+                </div>
+                <textarea id="v-input" spellcheck="false" rows="8"
+                    placeholder="Paste a JWT or a SAML Response (base64 or XML) here…">${esc(vInput)}</textarea>
+                <div style="margin-top:16px">${result}</div>
+            </div>`;
+        }
+
+        function renderVerifyResult(res) {
+            const checks = (res.checks || []).map(function (c) {
+                return `<div class="check ${c.passed ? 'pass' : 'fail'}">
+                    <span class="badge">${c.passed ? 'PASS' : 'FAIL'}</span>
+                    <span class="cname">${esc(c.name)}</span>
+                    <span class="cdetail">${esc(c.detail)}</span></div>`;
+            }).join('');
+            const okColor = res.ok ? 'var(--ok)' : 'var(--bad)';
+            const banner = `<div class="banner" style="border-color:${okColor};background:${res.ok ? '#123b2130' : '#3b121230'}">
+                <span class="who">${res.ok ? '✓ Signature valid' : '✗ Verification failed'}</span>
+                ${res.idp ? `<span class="proto-pill">${esc(res.idp)}</span>` : ''}</div>`;
+            const decoded = res.decoded
+                ? `<details open><summary>decoded</summary><pre>${esc(res.decoded)}</pre></details>` : '';
+            return banner + `<div class="checks">${checks}</div><div style="margin-top:12px">${decoded}</div>`;
+        }
+
+        async function runVerify() {
+            vType = document.getElementById('v-type').value;
+            vIdp = document.getElementById('v-idp').value;
+            vInput = document.getElementById('v-input').value;
+            const ep = vType === 'jwt' ? '/api/verify/jwt' : '/api/verify/saml';
+            try {
+                vResult = await fetch(ep, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ idp: vIdp, data: vInput }),
+                }).then(r => r.json());
+            } catch (e) {
+                vResult = { ok: false, checks: [{ name: 'Error', passed: false, detail: String(e) }] };
+            }
+            render();
+        }
+
+        function renderLogin(cfg) {
+            const anyReachable = cfg.idps.some(function (i) { return i.reachable; });
+            const mode = cfg.idps.some(function (i) { return i.saml; }) ? 'SAML'
+                : cfg.idps.some(function (i) { return i.oidc; }) ? 'OIDC' : null;
+
+            const blocks = cfg.idps.map(function (idp) {
+                let buttons;
+                if (!idp.reachable) {
+                    buttons = `<div class="muted" style="font-size:13px">Not reachable. Is maSSO running at ${esc(idp.base)}?</div>`
+                        + (idp.error ? `<div style="font-size:12px;color:var(--bad);font-family:var(--mono);margin-top:6px;word-break:break-all">probe error: ${esc(idp.error)}</div>` : '');
+                } else {
+                    const parts = [];
+                    if (idp.oidc) parts.push(`<button class="oidc" onclick="location.href='/oidc/login?idp=${idp.key}'">Login via OIDC</button>`);
+                    if (idp.saml) parts.push(`<button class="saml" onclick="location.href='/saml/login?idp=${idp.key}'">Login via SAML</button>`);
+                    buttons = `<div class="btn-row">${parts.join('')}</div>`;
+                }
+                const badge = idp.oidc ? 'OIDC' : idp.saml ? 'SAML' : 'offline';
+                return `
+                <div class="idp-block" style="border-color:${idp.color}55">
+                    <div class="idp-title"><span class="dot" style="background:${idp.color}"></span>${esc(idp.name)}
+                        <span class="proto-pill" style="color:${idp.color};margin-left:4px">${badge}</span>
+                        <span class="muted" style="font-weight:400;font-family:var(--mono);font-size:12px">${esc(idp.base)}</span></div>
+                    ${buttons}
+                </div>`;
+            }).join('');
+
+            const banner = anyReachable
+                ? `<p class="muted" style="margin:6px 0 0">maSSO is running in <b style="color:var(--text)">${mode}</b> duo mode, only ${mode} logins are shown. Authenticate against either org; the SP verifies the result and shows which IdP issued it.</p>`
+                : `<p style="margin:6px 0 0;color:var(--bad)">No IdP reachable. Start maSSO first: <code>masso oidc --duo</code> (or <code>masso saml --duo …</code>), then reload.</p>`;
+
+            return `
+            <div class="card">
+                <h2>Choose an Identity Provider</h2>
+                ${banner}
+                <div class="login-grid">${blocks}</div>
+                <div class="hint">
+                    OIDC: run <code>masso oidc --duo</code>. &nbsp; SAML: run
+                    <code>masso saml --duo --acs ${esc(cfg.saml_acs)} --audience ${esc(cfg.sp_entity_id)}</code>.
+                    <br>Reload this page after switching maSSO between OIDC and SAML.
+                </div>
+            </div>
+            <div class="card">
+                <h2>SP endpoints</h2>
+                <div class="row"><span class="k">OIDC redirect_uri</span><span class="v">${esc(cfg.oidc_redirect)}</span></div>
+                <div class="row"><span class="k">SAML ACS</span><span class="v">${esc(cfg.saml_acs)}</span></div>
+                <div class="row"><span class="k">SP entityID / audience</span><span class="v">${esc(cfg.sp_entity_id)}</span></div>
+                <div class="row"><span class="k">OIDC client_id</span><span class="v">${esc(cfg.client_id)}</span></div>
+            </div>`;
+        }
+
+        function renderSession(s, cfg) {
+            const attrs = Object.entries(s.attributes || {}).map(function (kv) {
+                return `<div class="row"><span class="k">${esc(kv[0])}</span><span class="v">${esc(String(kv[1]))}</span></div>`;
+            }).join('') || '<div class="muted">none</div>';
+
+            const checks = (s.checks || []).map(function (c) {
+                return `<div class="check ${c.passed ? 'pass' : 'fail'}">
+                    <span class="badge">${c.passed ? 'PASS' : 'FAIL'}</span>
+                    <span class="cname">${esc(c.name)}</span>
+                    <span class="cdetail">${esc(c.detail)}</span></div>`;
+            }).join('');
+
+            const flow = (s.flow_log || []).map(function (f) {
+                return `<div class="flow-step">
+                    <div class="fstep">${esc(f.step)}</div>
+                    <div class="fmeta">${esc(f.method || '')} ${esc(f.url || '')} ${f.status_code ? '· ' + f.status_code : ''}</div>
+                    ${f.response ? `<details><summary>payload</summary><pre>${esc(f.response)}</pre></details>` : ''}
+                </div>`;
+            }).join('');
+
+            const tokenBlock = s.protocol === 'oidc'
+                ? `<details><summary>ID token (raw)</summary><pre>${esc(s.id_token || '')}</pre></details>
+                   <details><summary>Token response (raw)</summary><pre>${esc(s.raw_response || '')}</pre></details>`
+                : `<details><summary>SAML Response (decoded XML)</summary><pre>${esc(s.raw_response || '')}</pre></details>`;
+
+            const allPass = (s.checks || []).every(function (c) { return c.passed; });
+
+            return `
+            <div class="banner" style="border-color:${s.idp_color};background:${s.idp_color}18">
+                <span class="dot" style="background:${s.idp_color};width:16px;height:16px"></span>
+                <span class="who">Signed in as <b>${esc(s.name_id || '(no subject)')}</b> via ${esc(s.idp_name)}</span>
+                <span class="proto-pill" style="color:${s.idp_color}">${esc(s.protocol)}</span>
+                <span style="margin-left:auto" class="${allPass ? '' : 'muted'}">${allPass ? '✓ all checks passed' : '⚠ some checks failed'}</span>
+            </div>
+
+            <div class="card">
+                <h2>Identity</h2>
+                <div class="row"><span class="k">IdP</span><span class="v">${esc(s.idp_name)} (${esc(s.idp_key)})</span></div>
+                <div class="row"><span class="k">Protocol</span><span class="v">${esc(s.protocol)}</span></div>
+                <div class="row"><span class="k">Issuer</span><span class="v">${esc(s.issuer || '')}</span></div>
+                <div class="row"><span class="k">Subject / NameID</span><span class="v">${esc(s.name_id || '')}</span></div>
+                <div class="row"><span class="k">Auth time</span><span class="v">${esc(s.auth_time || '')}</span></div>
+            </div>
+
+            <div class="card">
+                <h2>${s.protocol === 'oidc' ? 'ID token claims' : 'SAML attributes'}</h2>
+                ${attrs}
+            </div>
+
+            <div class="card">
+                <h2>Verification (${(s.checks || []).length} checks)</h2>
+                <div class="checks">${checks}</div>
+                <div style="margin-top:14px">${tokenBlock}</div>
+            </div>
+
+            <div class="card">
+                <h2>Flow log</h2>
+                ${flow}
+            </div>
+
+            <div class="btn-row" style="max-width:260px">
+                <button class="btn-ghost" onclick="location.href='/logout'">Log out &amp; try the other IdP</button>
+            </div>`;
+        }
+
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+
+        load();
+    </script>
+</body>
+
+</html>

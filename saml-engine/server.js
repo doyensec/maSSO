@@ -17,8 +17,12 @@ const AUDIENCE = process.env.SAML_AUDIENCE || '';
 const GO_INTERCEPT_URL = process.env.GO_INTERCEPT_URL || 'http://localhost:8081';
 const PUBLIC_BASE = ISSUER.replace(/\/+$/, '');
 
-const cert = fs.readFileSync(path.join(__dirname, 'idp-public-cert.pem'));
-const key = fs.readFileSync(path.join(__dirname, 'idp-private-key.pem'));
+// Signing cert/key paths are overridable so each duo-mode IdP instance can sign
+// with its own distinct keypair (defaults to the bundled single-mode pair).
+const CERT_PATH = process.env.SAML_CERT_PATH || path.join(__dirname, 'idp-public-cert.pem');
+const KEY_PATH = process.env.SAML_KEY_PATH || path.join(__dirname, 'idp-private-key.pem');
+const cert = fs.readFileSync(CERT_PATH);
+const key = fs.readFileSync(KEY_PATH);
 
 const app = express();
 
@@ -327,6 +331,243 @@ function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl) {
     req.session.destroy();
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Direct signer endpoints (dashboard Signer tab)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// sign-xml: sign a raw assertion XML the user has crafted/edited, wrap it in a
+// SAMLResponse envelope and return xml + base64.
+app.post('/sign-xml', function (req, res) {
+  const assertionXml  = (req.body.assertion_xml  || '').trim();
+  const acsUrl        = req.body.acs_url        || ACS_URL || '';
+  const relayState    = req.body.relay_state    || '';
+  const signResponse  = req.body.sign_response  !== false;
+  const signAssertion = req.body.sign_assertion !== false;
+  const digestAlg     = req.body.digest_algorithm    || 'sha256';
+  const sigAlg        = req.body.signature_algorithm || 'rsa-sha256';
+
+  if (!assertionXml) {
+    return res.status(400).json({ error: 'assertion_xml is required' });
+  }
+
+  const SignedXml  = require('xml-crypto').SignedXml;
+  const templates  = require('./lib/samlp-vendored/lib/templates');
+  const samlUtils  = require('./lib/samlp-vendored/lib/utils');
+  const constants  = require('./lib/samlp-vendored/lib/constants');
+  const encoders   = require('./lib/samlp-vendored/lib/encoders');
+  const samlXmlSign = require('./lib/saml-vendored/lib/xml/sign');
+
+  const digestAlgUri = {
+    'sha256': 'http://www.w3.org/2001/04/xmlenc#sha256',
+    'sha512': 'http://www.w3.org/2001/04/xmldsig-more#sha512',
+    'sha1':   'http://www.w3.org/2000/09/xmldsig#sha1',
+  };
+  const sigAlgUri = {
+    'rsa-sha256': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+    'rsa-sha512': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
+    'rsa-sha1':   'http://www.w3.org/2000/09/xmldsig#rsa-sha1',
+  };
+
+  try {
+    let assertion = assertionXml;
+
+    // Optionally sign the assertion element
+    if (signAssertion) {
+      const signFn = samlXmlSign.fromSignXmlOptions({
+        key,
+        cert,
+        signatureAlgorithm: sigAlg,
+        digestAlgorithm:    digestAlg,
+        xpathToNodeBeforeSignature: "//*[local-name(.)='Issuer']",
+      });
+      assertion = signFn(assertionXml);
+    }
+
+    // Wrap in SAMLResponse envelope
+    let samlResponse = templates.samlresponse({
+      id:                '_' + samlUtils.generateUniqueID(),
+      instant:           samlUtils.generateInstant(),
+      destination:       acsUrl || undefined,
+      inResponseTo:      undefined,
+      issuer:            ISSUER,
+      samlStatusCode:    constants.STATUS.SUCCESS,
+      samlStatusMessage: null,
+      assertion:         assertion,
+    });
+
+    // Optionally sign the response envelope
+    if (signResponse) {
+      const canonicalized = samlResponse
+        .replace(/\r\n/g, '').replace(/\n/g, '')
+        .replace(/>(\s*)</g, '><').trim();
+
+      const sig = new SignedXml(null, {
+        signatureAlgorithm: sigAlgUri[sigAlg] || sigAlgUri['rsa-sha256'],
+      });
+      sig.addReference(
+        constants.ELEMENTS.RESPONSE.SIGNATURE_LOCATION_PATH,
+        ['http://www.w3.org/2000/09/xmldsig#enveloped-signature', 'http://www.w3.org/2001/10/xml-exc-c14n#'],
+        digestAlgUri[digestAlg] || digestAlgUri['sha256']
+      );
+      sig.signingKey = key;
+      const pemCert = encoders.removeHeaders(cert);
+      sig.keyInfoProvider = {
+        getKeyInfo: function (k, prefix) {
+          prefix = prefix ? prefix + ':' : '';
+          return `<${prefix}X509Data><${prefix}X509Certificate>${pemCert}</${prefix}X509Certificate></${prefix}X509Data>`;
+        }
+      };
+      sig.computeSignature(canonicalized, {
+        location: { action: 'after', reference: "//*[local-name(.)='Issuer']" }
+      });
+      samlResponse = sig.getSignedXml();
+    }
+
+    const b64 = Buffer.from(samlResponse).toString('base64');
+    res.json({ xml: samlResponse, base64: b64, acs_url: acsUrl, relay_state: relayState });
+  } catch (e) {
+    console.error('[saml-engine] sign-xml error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// verify-saml: check the XML-DSIG signature and time conditions of a base64 SAMLResponse.
+app.post('/verify-saml', function (req, res) {
+  const base64 = req.body.base64 || '';
+  const checks  = [];
+  let verdict   = 'ACCEPT';
+
+  const pass   = (name, detail) => checks.push({ name, pass: true,  detail });
+  const reject = (name, detail) => { checks.push({ name, pass: false, detail }); verdict = 'REJECT'; };
+
+  // 1. Decode
+  let xmlStr;
+  try {
+    xmlStr = Buffer.from(base64, 'base64').toString('utf8');
+    pass('Base64', 'decoded successfully');
+  } catch (e) {
+    reject('Base64', 'cannot decode: ' + e.message);
+    return res.json({ checks, verdict });
+  }
+
+  // 2. Parse XML
+  let doc;
+  try {
+    doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+    if (!doc || !doc.documentElement) throw new Error('empty document');
+    pass('XML structure', doc.documentElement.localName);
+  } catch (e) {
+    reject('XML structure', e.message);
+    return res.json({ checks, verdict });
+  }
+
+  // 3. Signature
+  try {
+    const SignedXml = require('xml-crypto').SignedXml;
+    const encoders  = require('./lib/samlp-vendored/lib/encoders');
+    const certStrip = encoders.removeHeaders(cert);
+
+    const sigNodes = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature');
+    if (sigNodes.length === 0) {
+      reject('Signature', 'no Signature element found');
+    } else {
+      // Verify all signatures (response-level + assertion-level)
+      let allValid = true;
+      const errors = [];
+      for (let i = 0; i < sigNodes.length; i++) {
+        const sig = new SignedXml();
+        sig.keyInfoProvider = {
+          getKeyInfo: () => '<X509Data></X509Data>',
+          getKey:     () => `-----BEGIN CERTIFICATE-----\n${certStrip}\n-----END CERTIFICATE-----`,
+        };
+        sig.loadSignature(sigNodes[i]);
+        const valid = sig.checkSignature(xmlStr);
+        if (!valid) {
+          allValid = false;
+          errors.push(...(sig.validationErrors || ['unknown error']));
+        }
+      }
+      if (allValid) {
+        pass('Signature (XML-DSIG)', `${sigNodes.length} signature(s) valid`);
+      } else {
+        reject('Signature (XML-DSIG)', errors.join('; '));
+      }
+    }
+  } catch (e) {
+    reject('Signature', 'verification error: ' + e.message);
+  }
+
+  // 4. Time conditions (Conditions element on the Assertion)
+  const samlNs = 'urn:oasis:names:tc:SAML:2.0:assertion';
+  try {
+    const now = Date.now();
+    const condNodes = doc.getElementsByTagNameNS(samlNs, 'Conditions');
+    if (condNodes.length === 0) {
+      pass('Time conditions', 'no Conditions element (no time restriction)');
+    } else {
+      const cond = condNodes[0];
+      const notBefore    = cond.getAttribute('NotBefore');
+      const notOnOrAfter = cond.getAttribute('NotOnOrAfter');
+      if (notBefore) {
+        const nb = Date.parse(notBefore);
+        if (now < nb) {
+          reject('NotBefore', `not valid yet, valid from ${notBefore}`);
+        } else {
+          pass('NotBefore', notBefore);
+        }
+      }
+      if (notOnOrAfter) {
+        const nooa = Date.parse(notOnOrAfter);
+        if (now >= nooa) {
+          reject('NotOnOrAfter', `expired at ${notOnOrAfter}`);
+        } else {
+          const secs = Math.round((nooa - now) / 1000);
+          pass('NotOnOrAfter', `valid, expires in ${secs}s`);
+        }
+      }
+    }
+  } catch (e) {
+    reject('Time conditions', e.message);
+  }
+
+  // 5. NameID
+  try {
+    const nameIds = doc.getElementsByTagNameNS(samlNs, 'NameID');
+    if (nameIds.length > 0) {
+      pass('NameID', nameIds[0].textContent || '(empty)');
+    } else {
+      reject('NameID', 'NameID element not found');
+    }
+  } catch (e) {
+    reject('NameID', e.message);
+  }
+
+  res.json({ checks, verdict });
+});
+
+app.post('/sign-direct', function (req, res) {
+  const user       = req.body.user        || {};
+  const samlConfig = req.body.saml_config || {};
+
+  // Build full IdP options but override the intercept hook so signing is immediate.
+  const cfg = buildIdpOptions(samlConfig);
+  cfg.transformAssertion = function (doc, callback) {
+    callback(null, doc);
+  };
+
+  samlp.getSamlResponse(cfg, user, function (err, samlResponse) {
+    if (err) {
+      console.error('[saml-engine] sign-direct error:', err.message);
+      return res.status(500).json({ error: err.message });
+    }
+    const xmlStr  = samlResponse.toString();
+    const b64     = Buffer.from(xmlStr).toString('base64');
+    const acsUrl  = samlConfig.acs_url  || ACS_URL  || '';
+    const relayState = samlConfig.relay_state || '';
+    res.json({ xml: xmlStr, base64: b64, acs_url: acsUrl, relay_state: relayState });
+  });
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Routes

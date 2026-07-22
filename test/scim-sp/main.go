@@ -119,12 +119,12 @@ func seedUsers() {
 
 	groups["g-001"] = Resource{
 		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:Group"},
-		"id": "g-001", "displayName": "Admins",
+		"id":      "g-001", "displayName": "Admins",
 		"members": []interface{}{map[string]interface{}{"value": "u-001", "display": "Alice Admin"}},
 	}
 	groups["g-002"] = Resource{
 		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:Group"},
-		"id": "g-002", "displayName": "Engineers",
+		"id":      "g-002", "displayName": "Engineers",
 		"members": []interface{}{map[string]interface{}{"value": "u-002", "display": "Bob Builder"}},
 	}
 }
@@ -171,13 +171,13 @@ func handleServiceProviderConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]interface{}{
-		"schemas":  []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
-		"patch":    map[string]bool{"supported": true},
-		"bulk":     map[string]interface{}{"supported": true, "maxOperations": 100, "maxPayloadSize": 1048576},
-		"filter":   map[string]interface{}{"supported": true, "maxResults": 200},
+		"schemas":        []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
+		"patch":          map[string]bool{"supported": true},
+		"bulk":           map[string]interface{}{"supported": true, "maxOperations": 100, "maxPayloadSize": 1048576},
+		"filter":         map[string]interface{}{"supported": true, "maxResults": 200},
 		"changePassword": map[string]bool{"supported": false},
-		"sort":     map[string]bool{"supported": false},
-		"etag":     map[string]bool{"supported": false},
+		"sort":           map[string]bool{"supported": false},
+		"etag":           map[string]bool{"supported": false},
 		"authenticationSchemes": []map[string]string{
 			{"type": "oauthbearertoken", "name": "OAuth Bearer Token", "description": "Authentication via Bearer token"},
 		},

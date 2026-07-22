@@ -337,13 +337,13 @@ func buildAuthnRequest(id string) string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type samlResponse struct {
-	XMLName      xml.Name      `xml:"Response"`
-	ID           string        `xml:"ID,attr"`
-	InResponseTo string        `xml:"InResponseTo,attr"`
-	Destination  string        `xml:"Destination,attr"`
-	Issuer       samlIssuer    `xml:"Issuer"`
-	Status       samlStatus    `xml:"Status"`
-	Assertions   []samlAssert  `xml:"Assertion"`
+	XMLName      xml.Name     `xml:"Response"`
+	ID           string       `xml:"ID,attr"`
+	InResponseTo string       `xml:"InResponseTo,attr"`
+	Destination  string       `xml:"Destination,attr"`
+	Issuer       samlIssuer   `xml:"Issuer"`
+	Status       samlStatus   `xml:"Status"`
+	Assertions   []samlAssert `xml:"Assertion"`
 }
 
 type samlIssuer struct {
@@ -359,13 +359,13 @@ type samlStatusCode struct {
 }
 
 type samlAssert struct {
-	ID        string          `xml:"ID,attr"`
-	Issuer    samlIssuer      `xml:"Issuer"`
-	Subject   samlSubject     `xml:"Subject"`
-	Conditions samlConditions `xml:"Conditions"`
-	Statements []samlAttrStmt `xml:"AttributeStatement"`
+	ID         string          `xml:"ID,attr"`
+	Issuer     samlIssuer      `xml:"Issuer"`
+	Subject    samlSubject     `xml:"Subject"`
+	Conditions samlConditions  `xml:"Conditions"`
+	Statements []samlAttrStmt  `xml:"AttributeStatement"`
 	AuthnStmt  []samlAuthnStmt `xml:"AuthnStatement"`
-	Signature  *xmlSignature  `xml:"Signature"`
+	Signature  *xmlSignature   `xml:"Signature"`
 }
 
 type samlSubject struct {
