@@ -1,13 +1,18 @@
 const utils = require('../utils');
 const SignedXml = require('xml-crypto').SignedXml;
 
+// Same rsa-sha512/sha512 gap as samlp-vendored/lib/constants.js (this file signs
+// the Assertion; that one signs the Response) - see the comment there. URIs match
+// xml-crypto's own SignedXml.HashAlgorithms / SignatureAlgorithms registry.
 const algorithms = {
   signature: {
     'rsa-sha256': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+    'rsa-sha512': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
     'rsa-sha1': 'http://www.w3.org/2000/09/xmldsig#rsa-sha1'
   },
   digest: {
     'sha256': 'http://www.w3.org/2001/04/xmlenc#sha256',
+    'sha512': 'http://www.w3.org/2001/04/xmlenc#sha512',
     'sha1': 'http://www.w3.org/2000/09/xmldsig#sha1'
   }
 };

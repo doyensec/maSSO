@@ -10,9 +10,12 @@ import (
 )
 
 // ConfigStore is implemented by backends that persist endpoint config.
+// The instance argument scopes endpoint/OIDC config to a specific IdP instance:
+// 0 for single mode and IdP A, 1+ for additional duo-mode instances. This keeps
+// each instance's settings stored and retrieved separately.
 type ConfigStore interface {
-	SaveEndpointConfig(path string, cfg *EndpointConfig) error
-	SaveOIDCConfig(cfg OIDCConfig) error
+	SaveEndpointConfig(instance int, path string, cfg *EndpointConfig) error
+	SaveOIDCConfig(instance int, cfg OIDCConfig) error
 	SaveOIDCClientConfig(cfg OIDCClientConfig) error
 	LoadOIDCClientConfig() (OIDCClientConfig, error)
 	SaveOIDCClientConfigs(clients []OIDCClientConfig) error
@@ -64,10 +67,12 @@ func migrate(db *sql.DB) error {
 		);
 
 		CREATE TABLE IF NOT EXISTS endpoint_configs (
-			path             TEXT PRIMARY KEY,
+			instance         INTEGER NOT NULL DEFAULT 0,
+			path             TEXT NOT NULL,
 			mode             TEXT NOT NULL DEFAULT 'passthrough',
 			mock_response    TEXT DEFAULT '',
-			saml_config_json TEXT DEFAULT ''
+			saml_config_json TEXT DEFAULT '',
+			PRIMARY KEY (instance, path)
 		);
 
 		CREATE TABLE IF NOT EXISTS settings (
@@ -82,7 +87,46 @@ func migrate(db *sql.DB) error {
 	// Migrate existing databases.
 	db.Exec(`ALTER TABLE users ADD COLUMN extra_json TEXT DEFAULT '{}'`)
 	db.Exec(`ALTER TABLE endpoint_configs ADD COLUMN saml_config_json TEXT DEFAULT ''`)
+
+	// Upgrade legacy endpoint_configs (path-only PK, no instance column) to the
+	// instance-keyed schema. Existing rows belong to instance 0 (single mode / IdP A).
+	if !columnExists(db, "endpoint_configs", "instance") {
+		if _, err := db.Exec(`
+			ALTER TABLE endpoint_configs RENAME TO endpoint_configs_legacy;
+			CREATE TABLE endpoint_configs (
+				instance         INTEGER NOT NULL DEFAULT 0,
+				path             TEXT NOT NULL,
+				mode             TEXT NOT NULL DEFAULT 'passthrough',
+				mock_response    TEXT DEFAULT '',
+				saml_config_json TEXT DEFAULT '',
+				PRIMARY KEY (instance, path)
+			);
+			INSERT INTO endpoint_configs (instance, path, mode, mock_response, saml_config_json)
+				SELECT 0, path, mode, mock_response, saml_config_json FROM endpoint_configs_legacy;
+			DROP TABLE endpoint_configs_legacy;
+		`); err != nil {
+			return fmt.Errorf("upgrade endpoint_configs to instance-keyed schema: %w", err)
+		}
+	}
 	return nil
+}
+
+// columnExists reports whether the given table has a column with the given name.
+func columnExists(db *sql.DB, table, col string) bool {
+	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err == nil && name == col {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *SQLiteStore) Close() error { return s.db.Close() }
@@ -180,7 +224,7 @@ func (s *SQLiteStore) UserCount() (int, error) {
 // Endpoint config persistence
 // ---------------------------------------------------------------------------
 
-func (s *SQLiteStore) SaveEndpointConfig(path string, cfg *EndpointConfig) error {
+func (s *SQLiteStore) SaveEndpointConfig(instance int, path string, cfg *EndpointConfig) error {
 	samlJSON := ""
 	if cfg.SAMLConfig != nil {
 		if b, err := json.Marshal(cfg.SAMLConfig); err == nil {
@@ -188,15 +232,15 @@ func (s *SQLiteStore) SaveEndpointConfig(path string, cfg *EndpointConfig) error
 		}
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO endpoint_configs (path,mode,mock_response,saml_config_json) VALUES (?,?,?,?)
-		 ON CONFLICT(path) DO UPDATE SET mode=excluded.mode, mock_response=excluded.mock_response, saml_config_json=excluded.saml_config_json`,
-		path, cfg.Mode, cfg.MockResponse, samlJSON,
+		`INSERT INTO endpoint_configs (instance,path,mode,mock_response,saml_config_json) VALUES (?,?,?,?,?)
+		 ON CONFLICT(instance,path) DO UPDATE SET mode=excluded.mode, mock_response=excluded.mock_response, saml_config_json=excluded.saml_config_json`,
+		instance, path, cfg.Mode, cfg.MockResponse, samlJSON,
 	)
 	return err
 }
 
-func (s *SQLiteStore) LoadEndpointConfigs() (map[string]*EndpointConfig, error) {
-	rows, err := s.db.Query(`SELECT path, mode, mock_response, saml_config_json FROM endpoint_configs`)
+func (s *SQLiteStore) LoadEndpointConfigs(instance int) (map[string]*EndpointConfig, error) {
+	rows, err := s.db.Query(`SELECT path, mode, mock_response, saml_config_json FROM endpoint_configs WHERE instance = ?`, instance)
 	if err != nil {
 		return nil, err
 	}
@@ -223,10 +267,20 @@ func (s *SQLiteStore) LoadEndpointConfigs() (map[string]*EndpointConfig, error) 
 // OIDC config persistence
 // ---------------------------------------------------------------------------
 
-func (s *SQLiteStore) LoadOIDCConfig() (OIDCConfig, error) {
+// oidcConfigKey returns the settings key for an instance's OIDC config. Instance 0
+// keeps the legacy 'oidc_config' key so existing single-mode databases load
+// unchanged; additional instances use 'oidc_config:N'.
+func oidcConfigKey(instance int) string {
+	if instance == 0 {
+		return "oidc_config"
+	}
+	return fmt.Sprintf("oidc_config:%d", instance)
+}
+
+func (s *SQLiteStore) LoadOIDCConfig(instance int) (OIDCConfig, error) {
 	cfg := DefaultOIDCConfig()
 	var val string
-	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = 'oidc_config'`).Scan(&val)
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, oidcConfigKey(instance)).Scan(&val)
 	if err != nil {
 		return cfg, nil // not yet stored - return defaults
 	}
@@ -234,15 +288,15 @@ func (s *SQLiteStore) LoadOIDCConfig() (OIDCConfig, error) {
 	return cfg, nil
 }
 
-func (s *SQLiteStore) SaveOIDCConfig(cfg OIDCConfig) error {
+func (s *SQLiteStore) SaveOIDCConfig(instance int, cfg OIDCConfig) error {
 	b, err := json.Marshal(cfg)
 	if err != nil {
 		return err
 	}
 	_, err = s.db.Exec(
-		`INSERT INTO settings (key, value) VALUES ('oidc_config', ?)
+		`INSERT INTO settings (key, value) VALUES (?, ?)
 		 ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
-		string(b),
+		oidcConfigKey(instance), string(b),
 	)
 	return err
 }

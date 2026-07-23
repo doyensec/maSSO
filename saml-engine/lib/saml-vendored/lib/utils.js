@@ -69,7 +69,7 @@ function getRandomInt(min, max) {
  */
 exports.factoryForNode = function factoryForNode(pathToTemplate) {
   const template = fs.readFileSync(pathToTemplate);
-  const prototypeDoc = new Parser().parseFromString(template.toString(), 'text/xml');
+  const prototypeDoc = new Parser().parseFromString(template.toString(), 'application/xml');
 
   return function () {
     return prototypeDoc.cloneNode(true);

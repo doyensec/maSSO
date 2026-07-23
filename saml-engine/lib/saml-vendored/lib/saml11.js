@@ -220,7 +220,7 @@ function addSubjectConfirmation(encryptOptions, doc, randomBytes, callback) {
     for (var i=0; i<subjectConfirmationNodes.length; i++) {
       var keyinfoDom;
       try {
-        keyinfoDom = new Parser().parseFromString(keyinfo);
+        keyinfoDom = new Parser().parseFromString(keyinfo, 'application/xml');
       } catch(error){
         return utils.reportError(error, callback);
       }

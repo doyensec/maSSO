@@ -51,7 +51,7 @@ Override the values sent by the SP's AuthnRequest. Useful for testing misconfigu
 | **Recipient** | Override `SubjectConfirmationData/@Recipient` |
 | **Destination** | Override `<Response @Destination>` |
 | **Allow ACS URL in Request** | Whether to honour the ACS URL carried in the AuthnRequest (`allowRequestAcsUrl`) |
-| **Force AuthN** | Force re-authentication even if the user has an active session |
+| **Force AuthN** | Force re-authentication even if the user has an active session (default: `true` - set `false` to allow silent SSO reuse) |
 | **RelayState** | Override the RelayState value echoed back to the SP |
 | **Session Index** | Override `<AuthnStatement @SessionIndex>` |
 

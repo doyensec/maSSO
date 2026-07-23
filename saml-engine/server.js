@@ -17,8 +17,12 @@ const AUDIENCE = process.env.SAML_AUDIENCE || '';
 const GO_INTERCEPT_URL = process.env.GO_INTERCEPT_URL || 'http://localhost:8081';
 const PUBLIC_BASE = ISSUER.replace(/\/+$/, '');
 
-const cert = fs.readFileSync(path.join(__dirname, 'idp-public-cert.pem'));
-const key = fs.readFileSync(path.join(__dirname, 'idp-private-key.pem'));
+// Signing cert/key paths are overridable so each duo-mode IdP instance can sign
+// with its own distinct keypair (defaults to the bundled single-mode pair).
+const CERT_PATH = process.env.SAML_CERT_PATH || path.join(__dirname, 'idp-public-cert.pem');
+const KEY_PATH = process.env.SAML_KEY_PATH || path.join(__dirname, 'idp-private-key.pem');
+const cert = fs.readFileSync(CERT_PATH);
+const key = fs.readFileSync(KEY_PATH);
 
 const app = express();
 
@@ -120,13 +124,24 @@ MaliciousProfileMapper.prototype.getClaims = function () {
   const u = this.user;
   const config = this.samlConfig || {};
   const mappings = config.mappings || [];
-  
+
   // Dynamically update metadata for this instance so samlp knows the NameFormats
   this.metadata = mappings.map(m => ({
     id: m.saml_name,
     optional: true,
     nameFormat: m.format || 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic'
   }));
+
+  // Per-mapping NameFormat overrides, keyed by the OUTPUT saml_name - saml20.js's
+  // attribute-rendering loop otherwise falls back to its own heuristic based on
+  // the attribute name string (URI-shaped -> "uri", else -> "basic"), completely
+  // ignoring both this per-mapping "format" field and the global
+  // "attribute_name_format" Settings dropdown. samlp.js reads this off the
+  // profileMapper instance and forwards it alongside attributeNameFormat.
+  this.attributeFormats = {};
+  mappings.forEach(m => {
+    if (m.format) this.attributeFormats[m.saml_name] = resolveAttrNameFormat(m.format);
+  });
 
   const claims = {};
 
@@ -214,14 +229,35 @@ function buildIdpOptions(samlConfig) {
     includeAttributeNameFormat: includeAttrFmt,
     attributeNameFormat: attrFmt,
     authnContextClassRef: authnCtx,
+    // samlp.js's auth() prioritizes opts.RelayState over whatever the SP itself
+    // sent (see templates.form's RelayState field) - previously never set here,
+    // so the override setting had no effect and the SP's own value always won.
+    RelayState: cfg.relay_state || undefined,
     transformAssertion: interceptBeforeSign,
     postEndpointPath:       '/saml/sso',
     redirectEndpointPath:   '/saml/sso',
     logoutEndpointPaths:    { redirect: '/saml/slo', post: '/saml/slo' },
     sessionIndex: cfg.session_index || '_' + require('crypto').randomBytes(16).toString('hex'),
 
+    // "Allow ACS URL from AuthnRequest" (allowRequestAcs): when no static acsUrl
+    // is configured, read the SP's real AssertionConsumerServiceURL straight off
+    // the incoming AuthnRequest instead of falling back to just the audience
+    // (entityID) - the previous req.body._acsUrl fallback was dead code, since
+    // nothing in the samlp/saml libraries ever sets that field, so this always
+    // silently fell through to the entityID (no path) as the "dynamic" ACS.
+    // destination/recipient were computed above from static config only (before
+    // any request is seen), so they need the same dynamic value applied here -
+    // getPostURL is invoked as opts.getPostURL(...), so `this` is the same opts
+    // object getSamlResponse signs from; mutating it here is what makes the
+    // signed Destination/Recipient match the ACS the SP will actually POST to.
     getPostURL: function (aud, samlRequestDom, req, callback) {
-      const url = acsUrl || (req.body && req.body._acsUrl) || aud || '';
+      let dynamicAcs;
+      if (allowRequestAcs && samlRequestDom && samlRequestDom.documentElement) {
+        dynamicAcs = samlRequestDom.documentElement.getAttribute('AssertionConsumerServiceURL') || undefined;
+      }
+      const url = acsUrl || dynamicAcs || aud || '';
+      if (!cfg.destination) this.destination = url;
+      if (!cfg.recipient) this.recipient = url;
       callback(null, url);
     },
 
@@ -234,7 +270,13 @@ function buildIdpOptions(samlConfig) {
     },
 
     responseHandler: function (response, opts, req, res, next) {
-      return baseResponseHandler(response, opts, req, res, next, acsUrl);
+      // Only tear down the session when we actually want the next SSO attempt to
+      // require fresh credentials. Destroying it unconditionally (the original
+      // behavior here) defeated force_authn: false's whole purpose - it let a
+      // session be silently reused exactly once, then destroyed itself after that
+      // one response, so every subsequent attempt looked identical to force_authn:
+      // true even though the operator explicitly asked to allow reuse.
+      return baseResponseHandler(response, opts, req, res, next, acsUrl, cfg.force_authn !== false);
     },
 
     profileMapper: function(user) {
@@ -290,13 +332,13 @@ const idpOptions = {
   },
 
   responseHandler: function (response, opts, req, res, next) {
-    return baseResponseHandler(response, opts, req, res, next, ACS_URL);
+    return baseResponseHandler(response, opts, req, res, next, ACS_URL, true);
   },
 
   profileMapper: MaliciousProfileMapper,
 };
 
-function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl) {
+function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl, destroySession) {
   const xmlStr = response.toString();
   const b64 = Buffer.from(xmlStr).toString('base64');
   const relayState = opts.RelayState || (req.body || {}).RelayState || (req.query || {}).RelayState || '';
@@ -323,10 +365,252 @@ function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl) {
 </body></html>`;
 
   res.send(form);
-  if (req.session) {
+  if (req.session && destroySession) {
     req.session.destroy();
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Direct signer endpoints (dashboard Signer tab)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// sign-xml: sign a raw assertion XML the user has crafted/edited, wrap it in a
+// SAMLResponse envelope and return xml + base64.
+app.post('/sign-xml', function (req, res) {
+  const assertionXml  = (req.body.assertion_xml  || '').trim();
+  const acsUrl        = req.body.acs_url        || ACS_URL || '';
+  const relayState    = req.body.relay_state    || '';
+  const signResponse  = req.body.sign_response  !== false;
+  const signAssertion = req.body.sign_assertion !== false;
+  const digestAlg     = req.body.digest_algorithm    || 'sha256';
+  const sigAlg        = req.body.signature_algorithm || 'rsa-sha256';
+  const issuer        = req.body.issuer_id || ISSUER;
+
+  if (!assertionXml) {
+    return res.status(400).json({ error: 'assertion_xml is required' });
+  }
+
+  const SignedXml  = require('xml-crypto').SignedXml;
+  const templates  = require('./lib/samlp-vendored/lib/templates');
+  const samlUtils  = require('./lib/samlp-vendored/lib/utils');
+  const constants  = require('./lib/samlp-vendored/lib/constants');
+  const encoders   = require('./lib/samlp-vendored/lib/encoders');
+  const samlXmlSign = require('./lib/saml-vendored/lib/xml/sign');
+
+  const digestAlgUri = {
+    'sha256': 'http://www.w3.org/2001/04/xmlenc#sha256',
+    // xml-crypto registers sha512 under the xmlenc namespace, not xmldsig-more
+    // (that namespace is for the *signature* algorithms below) - the previous
+    // xmldsig-more URI here matched no entry in SignedXml.HashAlgorithms, so
+    // signing with SHA-512 always failed with "hash algorithm ... is not supported".
+    'sha512': 'http://www.w3.org/2001/04/xmlenc#sha512',
+    'sha1':   'http://www.w3.org/2000/09/xmldsig#sha1',
+  };
+  const sigAlgUri = {
+    'rsa-sha256': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+    'rsa-sha512': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
+    'rsa-sha1':   'http://www.w3.org/2000/09/xmldsig#rsa-sha1',
+  };
+
+  try {
+    let assertion = assertionXml;
+
+    // Optionally sign the assertion element
+    if (signAssertion) {
+      const signFn = samlXmlSign.fromSignXmlOptions({
+        key,
+        cert,
+        signatureAlgorithm: sigAlg,
+        digestAlgorithm:    digestAlg,
+        xpathToNodeBeforeSignature: "//*[local-name(.)='Issuer']",
+      });
+      assertion = signFn(assertionXml);
+    }
+
+    // Wrap in SAMLResponse envelope
+    let samlResponse = templates.samlresponse({
+      id:                '_' + samlUtils.generateUniqueID(),
+      instant:           samlUtils.generateInstant(),
+      destination:       acsUrl || undefined,
+      inResponseTo:      undefined,
+      issuer:            issuer,
+      samlStatusCode:    constants.STATUS.SUCCESS,
+      samlStatusMessage: null,
+      assertion:         assertion,
+    });
+
+    // Optionally sign the response envelope
+    if (signResponse) {
+      const canonicalized = samlResponse
+        .replace(/\r\n/g, '').replace(/\n/g, '')
+        .replace(/>(\s*)</g, '><').trim();
+
+      const sig = new SignedXml(null, {
+        signatureAlgorithm: sigAlgUri[sigAlg] || sigAlgUri['rsa-sha256'],
+      });
+      sig.addReference(
+        constants.ELEMENTS.RESPONSE.SIGNATURE_LOCATION_PATH,
+        ['http://www.w3.org/2000/09/xmldsig#enveloped-signature', 'http://www.w3.org/2001/10/xml-exc-c14n#'],
+        digestAlgUri[digestAlg] || digestAlgUri['sha256']
+      );
+      sig.signingKey = key;
+      const pemCert = encoders.removeHeaders(cert);
+      sig.keyInfoProvider = {
+        getKeyInfo: function (k, prefix) {
+          prefix = prefix ? prefix + ':' : '';
+          return `<${prefix}X509Data><${prefix}X509Certificate>${pemCert}</${prefix}X509Certificate></${prefix}X509Data>`;
+        }
+      };
+      sig.computeSignature(canonicalized, {
+        location: { action: 'after', reference: "//*[local-name(.)='Issuer']" }
+      });
+      samlResponse = sig.getSignedXml();
+    }
+
+    const b64 = Buffer.from(samlResponse).toString('base64');
+    res.json({ xml: samlResponse, base64: b64, acs_url: acsUrl, relay_state: relayState });
+  } catch (e) {
+    console.error('[saml-engine] sign-xml error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// verify-saml: check the XML-DSIG signature and time conditions of a base64 SAMLResponse.
+app.post('/verify-saml', function (req, res) {
+  const base64 = req.body.base64 || '';
+  const checks  = [];
+  let verdict   = 'ACCEPT';
+
+  const pass   = (name, detail) => checks.push({ name, pass: true,  detail });
+  const reject = (name, detail) => { checks.push({ name, pass: false, detail }); verdict = 'REJECT'; };
+
+  // 1. Decode
+  let xmlStr;
+  try {
+    xmlStr = Buffer.from(base64, 'base64').toString('utf8');
+    pass('Base64', 'decoded successfully');
+  } catch (e) {
+    reject('Base64', 'cannot decode: ' + e.message);
+    return res.json({ checks, verdict });
+  }
+
+  // 2. Parse XML
+  let doc;
+  try {
+    doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+    if (!doc || !doc.documentElement) throw new Error('empty document');
+    pass('XML structure', doc.documentElement.localName);
+  } catch (e) {
+    reject('XML structure', e.message);
+    return res.json({ checks, verdict });
+  }
+
+  // 3. Signature
+  try {
+    const SignedXml = require('xml-crypto').SignedXml;
+    const encoders  = require('./lib/samlp-vendored/lib/encoders');
+    const certStrip = encoders.removeHeaders(cert);
+
+    const sigNodes = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature');
+    if (sigNodes.length === 0) {
+      reject('Signature', 'no Signature element found');
+    } else {
+      // Verify all signatures (response-level + assertion-level)
+      let allValid = true;
+      const errors = [];
+      for (let i = 0; i < sigNodes.length; i++) {
+        const sig = new SignedXml();
+        sig.keyInfoProvider = {
+          getKeyInfo: () => '<X509Data></X509Data>',
+          getKey:     () => `-----BEGIN CERTIFICATE-----\n${certStrip}\n-----END CERTIFICATE-----`,
+        };
+        sig.loadSignature(sigNodes[i]);
+        const valid = sig.checkSignature(xmlStr);
+        if (!valid) {
+          allValid = false;
+          errors.push(...(sig.validationErrors || ['unknown error']));
+        }
+      }
+      if (allValid) {
+        pass('Signature (XML-DSIG)', `${sigNodes.length} signature(s) valid`);
+      } else {
+        reject('Signature (XML-DSIG)', errors.join('; '));
+      }
+    }
+  } catch (e) {
+    reject('Signature', 'verification error: ' + e.message);
+  }
+
+  // 4. Time conditions (Conditions element on the Assertion)
+  const samlNs = 'urn:oasis:names:tc:SAML:2.0:assertion';
+  try {
+    const now = Date.now();
+    const condNodes = doc.getElementsByTagNameNS(samlNs, 'Conditions');
+    if (condNodes.length === 0) {
+      pass('Time conditions', 'no Conditions element (no time restriction)');
+    } else {
+      const cond = condNodes[0];
+      const notBefore    = cond.getAttribute('NotBefore');
+      const notOnOrAfter = cond.getAttribute('NotOnOrAfter');
+      if (notBefore) {
+        const nb = Date.parse(notBefore);
+        if (now < nb) {
+          reject('NotBefore', `not valid yet, valid from ${notBefore}`);
+        } else {
+          pass('NotBefore', notBefore);
+        }
+      }
+      if (notOnOrAfter) {
+        const nooa = Date.parse(notOnOrAfter);
+        if (now >= nooa) {
+          reject('NotOnOrAfter', `expired at ${notOnOrAfter}`);
+        } else {
+          const secs = Math.round((nooa - now) / 1000);
+          pass('NotOnOrAfter', `valid, expires in ${secs}s`);
+        }
+      }
+    }
+  } catch (e) {
+    reject('Time conditions', e.message);
+  }
+
+  // 5. NameID
+  try {
+    const nameIds = doc.getElementsByTagNameNS(samlNs, 'NameID');
+    if (nameIds.length > 0) {
+      pass('NameID', nameIds[0].textContent || '(empty)');
+    } else {
+      reject('NameID', 'NameID element not found');
+    }
+  } catch (e) {
+    reject('NameID', e.message);
+  }
+
+  res.json({ checks, verdict });
+});
+
+app.post('/sign-direct', function (req, res) {
+  const user       = req.body.user        || {};
+  const samlConfig = req.body.saml_config || {};
+
+  // Build full IdP options but override the intercept hook so signing is immediate.
+  const cfg = buildIdpOptions(samlConfig);
+  cfg.transformAssertion = function (doc, callback) {
+    callback(null, doc);
+  };
+
+  samlp.getSamlResponse(cfg, user, function (err, samlResponse) {
+    if (err) {
+      console.error('[saml-engine] sign-direct error:', err.message);
+      return res.status(500).json({ error: err.message });
+    }
+    const xmlStr  = samlResponse.toString();
+    const b64     = Buffer.from(xmlStr).toString('base64');
+    const acsUrl  = samlConfig.acs_url  || ACS_URL  || '';
+    const relayState = samlConfig.relay_state || '';
+    res.json({ xml: xmlStr, base64: b64, acs_url: acsUrl, relay_state: relayState });
+  });
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Routes
@@ -349,8 +633,19 @@ app.get('/metadata', function (req, res) {
 
 // SSO - parse SAML AuthnRequest, redirect to Go login if unauthenticated
 app.get('/saml/sso', function (req, res) {
-  if (req.session && req.session.samlUser) {
-    const samlConfig = req.session.samlConfig || {};
+  // Force AuthN: skip the silent-SSO shortcut below even if a session already
+  // exists, so the user is always sent back through /login/username. Defaults
+  // to forced (force_authn !== false, not === true): masso is a testing tool,
+  // so always exercising the real login phase is what testers want by default -
+  // silently reusing a session is the opt-in, via an explicit force_authn: false.
+  // samlJustAuthenticated exempts the one pass immediately after a fresh login
+  // (the GET /signin replay re-enters this same handler) - without it, ForceAuthn
+  // would bounce the user back to login forever, unable to ever complete SSO.
+  const justAuthenticated = req.session && req.session.samlJustAuthenticated === true;
+  if (req.session) delete req.session.samlJustAuthenticated;
+  const samlConfig = (req.session && req.session.samlConfig) || {};
+  const forceAuthn = samlConfig.force_authn !== false && !justAuthenticated;
+  if (req.session && req.session.samlUser && !forceAuthn) {
     const dynamicOptions = buildIdpOptions(samlConfig);
     return samlp.auth(dynamicOptions)(req, res, function (err) {
       if (err) { console.error('[saml-engine] SSO error:', err); res.status(500).send(err.message); }
@@ -364,8 +659,9 @@ app.get('/saml/sso', function (req, res) {
 });
 
 app.post('/saml/sso', function (req, res) {
-  if (req.session && req.session.samlUser) {
-    const samlConfig = req.session.samlConfig || {};
+  const samlConfig = (req.session && req.session.samlConfig) || {};
+  const forceAuthn = samlConfig.force_authn !== false;
+  if (req.session && req.session.samlUser && !forceAuthn) {
     const dynamicOptions = buildIdpOptions(samlConfig);
     return samlp.auth(dynamicOptions)(req, res, function (err) {
       if (err) { console.error('[saml-engine] SSO error:', err); res.status(500).send(err.message); }
@@ -383,6 +679,13 @@ app.get('/signin', function (req, res) {
       if (req.query.samlConfigJSON) {
         req.session.samlConfig = JSON.parse(req.query.samlConfigJSON);
       }
+      // The replay below re-enters /saml/sso's GET handler, which also gates on
+      // force_authn - without this, ForceAuthn would bounce the user back to
+      // /login/username forever, even immediately after they just authenticated,
+      // since that handler can't otherwise tell "fresh login" apart from "silent
+      // reuse of an old session". One-shot: consumed by the very next /saml/sso
+      // pass, so a later genuinely-silent SSO attempt is still correctly forced.
+      req.session.samlJustAuthenticated = true;
     } catch (e) {
       return res.status(400).send('Invalid JSON in request');
     }

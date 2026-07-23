@@ -99,7 +99,15 @@ func (s *publicKey) Key() any {
 }
 
 func NewStorage(userStore UserStore) *Storage {
-	return NewStorageWithClients(userStore, clients)
+	// Copy the package-level baseline registry instead of sharing it: duo mode
+	// constructs two Storage instances (IdP A and IdP B) from this same
+	// function, and a shared map would let a client dynamically registered
+	// (RFC 7591 /register) on one instance leak into the other.
+	clientsCopy := make(map[string]*Client, len(clients))
+	for id, c := range clients {
+		clientsCopy[id] = c
+	}
+	return NewStorageWithClients(userStore, clientsCopy)
 }
 
 func NewStorageWithClients(userStore UserStore, clients map[string]*Client) *Storage {
@@ -512,6 +520,126 @@ func (s *Storage) ResignIDToken(claimsJSON string) (string, error) {
 	return message + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
+// VerifyCheck is one result row returned by VerifyIDToken.
+type VerifyCheck struct {
+	Name   string `json:"name"`
+	Pass   bool   `json:"pass"`
+	Detail string `json:"detail"`
+}
+
+// VerifyResult holds the full outcome of VerifyIDToken.
+type VerifyResult struct {
+	Checks  []VerifyCheck `json:"checks"`
+	Verdict string        `json:"verdict"` // "ACCEPT" or "REJECT"
+}
+
+// VerifyIDToken simulates what a RFC 7519-compliant receiver would do:
+// structure check, RS256 signature verification with the live public key,
+// JSON parseability of the payload, and time-based claim checks (exp, nbf).
+func (s *Storage) VerifyIDToken(tokenStr string) (*VerifyResult, error) {
+	res := &VerifyResult{Verdict: "ACCEPT"}
+	reject := func(name, detail string) {
+		res.Checks = append(res.Checks, VerifyCheck{Name: name, Pass: false, Detail: detail})
+		res.Verdict = "REJECT"
+	}
+	pass := func(name, detail string) {
+		res.Checks = append(res.Checks, VerifyCheck{Name: name, Pass: true, Detail: detail})
+	}
+
+	// 1. Structure
+	parts := strings.Split(strings.TrimSpace(tokenStr), ".")
+	if len(parts) != 3 {
+		reject("Structure", fmt.Sprintf("expected 3 dot-separated parts, got %d", len(parts)))
+		return res, nil
+	}
+	pass("Structure", "3-part JWT")
+
+	// 2. Header decodable
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		reject("Header base64url", "cannot decode: "+err.Error())
+		return res, nil
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(headerBytes, &header); err != nil {
+		reject("Header JSON", "cannot parse header: "+err.Error())
+		return res, nil
+	}
+	pass("Header", fmt.Sprintf("alg=%s kid=%s", header.Alg, header.Kid))
+
+	// 3. Signature
+	s.lock.Lock()
+	pub := &s.signingKey.key.PublicKey
+	s.lock.Unlock()
+
+	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		reject("Signature base64url", "cannot decode signature: "+err.Error())
+	} else {
+		message := parts[0] + "." + parts[1]
+		digest := sha256.Sum256([]byte(message))
+		if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sigBytes); err != nil {
+			reject("Signature (RS256)", "invalid - "+err.Error())
+		} else {
+			pass("Signature (RS256)", "valid")
+		}
+	}
+
+	// 4. Payload decodable + JSON
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		reject("Payload base64url", "cannot decode: "+err.Error())
+		return res, nil
+	}
+	var claims map[string]interface{}
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
+		reject("Payload JSON", "not valid JSON: "+err.Error())
+		return res, nil
+	}
+	pass("Payload JSON", "valid JSON object")
+
+	// 5. exp
+	now := time.Now().Unix()
+	if expRaw, ok := claims["exp"]; ok {
+		switch v := expRaw.(type) {
+		case float64:
+			exp := int64(v)
+			remaining := exp - now
+			if remaining < 0 {
+				reject("exp", fmt.Sprintf("expired %ds ago", -remaining))
+			} else {
+				pass("exp", fmt.Sprintf("valid, expires in %ds", remaining))
+			}
+		default:
+			reject("exp", fmt.Sprintf("unexpected type %T", expRaw))
+		}
+	} else {
+		pass("exp", "not present (no expiry enforced)")
+	}
+
+	// 6. nbf
+	if nbfRaw, ok := claims["nbf"]; ok {
+		switch v := nbfRaw.(type) {
+		case float64:
+			nbf := int64(v)
+			if now < nbf {
+				reject("nbf", fmt.Sprintf("not valid yet, in %ds", nbf-now))
+			} else {
+				pass("nbf", fmt.Sprintf("valid since %ds ago", now-nbf))
+			}
+		default:
+			reject("nbf", fmt.Sprintf("unexpected type %T", nbfRaw))
+		}
+	} else {
+		pass("nbf", "not present")
+	}
+
+	return res, nil
+}
+
 // SetUserinfoFromToken implements the op.Storage interface
 // it will be called for the userinfo endpoint, so we read the token and pass the information from that to the private function
 func (s *Storage) SetUserinfoFromToken(ctx context.Context, userinfo *oidc.UserInfo, tokenID, subject, origin string) error {
@@ -582,6 +710,37 @@ func (s *Storage) SetIntrospectionFromToken(ctx context.Context, introspection *
 		}
 	}
 	return fmt.Errorf("token is not valid for this client")
+}
+
+// IntrospectRefreshToken builds an RFC 7662 introspection response for a refresh
+// token. zitadel/oidc's own /oauth/introspect handler only ever resolves the
+// submitted token as an opaque or JWT access token (see op.getTokenIDAndSubject) -
+// it has no refresh-token code path - so introspecting a genuinely valid,
+// unexpired refresh token always comes back "active": false. This is called by
+// main.go's introspection wrapper before falling through to the library, so a
+// real refresh token gets a real answer.
+func (s *Storage) IntrospectRefreshToken(ctx context.Context, token, clientID string) (*oidc.IntrospectionResponse, bool) {
+	s.lock.Lock()
+	rt, ok := s.refreshTokens[token]
+	s.lock.Unlock()
+	if !ok || rt.Expiration.Before(time.Now()) {
+		return nil, false
+	}
+	if rt.ApplicationID != clientID {
+		return nil, false
+	}
+
+	introspection := &oidc.IntrospectionResponse{
+		Active:     true,
+		Expiration: oidc.FromTime(rt.Expiration),
+		ClientID:   rt.ApplicationID,
+		Scope:      rt.Scopes,
+	}
+	userInfo := new(oidc.UserInfo)
+	if err := s.setUserinfo(ctx, userInfo, rt.UserID, rt.ApplicationID, rt.Scopes); err == nil {
+		introspection.SetUserInfo(userInfo)
+	}
+	return introspection, true
 }
 
 // GetPrivateClaimsFromScopes implements the op.Storage interface

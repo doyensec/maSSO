@@ -12,17 +12,16 @@ func SelfCheckOAuthAS(issuer string) error {
 	e := NewEndpoints(issuer)
 	aux := OAuthAuthorizationServer(issuer)
 	checks := map[string]struct{ got, want string }{
-		"issuer":                                {aux["issuer"].(string), e.Issuer},
-		"authorization_endpoint":                {aux["authorization_endpoint"].(string), e.AuthorizationEndpoint},
-		"token_endpoint":                        {aux["token_endpoint"].(string), e.TokenEndpoint},
-		"userinfo_endpoint":                    {aux["userinfo_endpoint"].(string), e.UserInfoEndpoint},
-		"jwks_uri":                              {aux["jwks_uri"].(string), e.JWKSURI},
-		"registration_endpoint":                {aux["registration_endpoint"].(string), e.RegistrationEndpoint},
-		"revocation_endpoint":                   {aux["revocation_endpoint"].(string), e.RevocationEndpoint},
-		"introspection_endpoint":                {aux["introspection_endpoint"].(string), e.IntrospectionEndpoint},
-		"end_session_endpoint":                  {aux["end_session_endpoint"].(string), e.EndSessionEndpoint},
-		"device_authorization_endpoint":         {aux["device_authorization_endpoint"].(string), e.DeviceAuthEndpoint},
-		"pushed_authorization_request_endpoint": {aux["pushed_authorization_request_endpoint"].(string), e.PAREndpoint},
+		"issuer":                        {aux["issuer"].(string), e.Issuer},
+		"authorization_endpoint":        {aux["authorization_endpoint"].(string), e.AuthorizationEndpoint},
+		"token_endpoint":                {aux["token_endpoint"].(string), e.TokenEndpoint},
+		"userinfo_endpoint":             {aux["userinfo_endpoint"].(string), e.UserInfoEndpoint},
+		"jwks_uri":                      {aux["jwks_uri"].(string), e.JWKSURI},
+		"registration_endpoint":         {aux["registration_endpoint"].(string), e.RegistrationEndpoint},
+		"revocation_endpoint":           {aux["revocation_endpoint"].(string), e.RevocationEndpoint},
+		"introspection_endpoint":        {aux["introspection_endpoint"].(string), e.IntrospectionEndpoint},
+		"end_session_endpoint":          {aux["end_session_endpoint"].(string), e.EndSessionEndpoint},
+		"device_authorization_endpoint": {aux["device_authorization_endpoint"].(string), e.DeviceAuthEndpoint},
 	}
 	for name, c := range checks {
 		if c.got != c.want {

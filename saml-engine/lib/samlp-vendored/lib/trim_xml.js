@@ -15,7 +15,7 @@ function removeEmptyNodes(node) {
 }
 
 module.exports = function trimXML (xml) {
-  var dom = new DOMParser().parseFromString(xml);
+  var dom = new DOMParser().parseFromString(xml, 'application/xml');
   var serializer = new XMLSerializer();
   removeEmptyNodes(dom);
   return serializer.serializeToString(dom);

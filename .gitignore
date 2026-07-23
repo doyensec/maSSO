@@ -16,6 +16,7 @@ test/oidc-client-mcp/oidc-client-mcp
 test/oidc-client-mcp/mcp-client
 test/saml-sp/saml-sp
 test/scim-sp/scim-sp
+test/duo-sp/duo-sp
 
 # Go build / test / coverage / profile outputs
 vendor/

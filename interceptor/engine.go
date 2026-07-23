@@ -67,13 +67,16 @@ func oidcEndpoints() map[string]*storage.EndpointConfig {
 		// RFC 7592 - Client Management (prefix key: matches /register/{client_id})
 		"/register/": {Mode: "passthrough"},
 
-		"/oauth/introspect":     {Mode: "passthrough"},
-		"/oauth/revoke":         {Mode: "passthrough"},
+		"/oauth/introspect": {Mode: "passthrough"},
+		// zitadel/oidc serves revocation at /revoke, not /oauth/revoke (see
+		// oidcmeta.PathRevoke) - this key previously didn't match any real
+		// request path, so /revoke traffic silently bypassed the interceptor
+		// entirely: no flow log entry, no mock/intercept capability from the
+		// dashboard despite "/oauth/revoke" appearing there as a toggleable row.
+		"/revoke":               {Mode: "passthrough"},
 		"/end_session":          {Mode: "passthrough"},
 		"/device_authorization": {Mode: "passthrough"},
-
-		// RFC 9126 - Pushed Authorization Requests
-		"/as/par": {Mode: "passthrough"},
+		"/device":               {Mode: "passthrough"},
 
 		"/.well-known/oauth-protected-resource":   {Mode: "passthrough"},
 		"/.well-known/oauth-authorization-server": {Mode: "passthrough"},

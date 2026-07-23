@@ -77,6 +77,42 @@
             letter-spacing: .3px;
         }
 
+        /* ── Duo-mode IdP selector ── */
+        .idp-selector {
+            display: none;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .idp-btn {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: .3px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            background: #00000020;
+            color: var(--text-dim);
+            transition: all .15s;
+        }
+
+        .idp-btn:hover {
+            opacity: .85;
+        }
+
+        .idp-btn.active {
+            color: #0d0b08;
+        }
+
+        .idp-selector-label {
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-dim);
+            letter-spacing: .5px;
+            text-transform: uppercase;
+        }
+
         .tunnel-info {
             display: none;
             align-items: center;
@@ -255,6 +291,16 @@
             display: flex;
             flex-direction: column;
             background: var(--surface);
+        }
+
+        /* Colored bar above the tabs showing which duo-mode IdP is selected.
+           Hidden in single mode; shown (and colored via --accent) in duo mode. */
+        .idp-accent-bar {
+            height: 3px;
+            background: var(--accent);
+            flex-shrink: 0;
+            display: none;
+            transition: background .15s;
         }
 
         .panel-tabs {
@@ -1168,6 +1214,9 @@
         <div class="title"><span style="color:var(--accent);font-weight:800;letter-spacing:.5px;">maSSO</span> <span
                 style="color:var(--text-dim);font-weight:400;font-size:13px;">Malicious Auth Single-Sign-On</span></div>
         <div class="pill" id="mode-pill">OIDC IdP</div>
+        <div class="idp-selector" id="idp-selector">
+            <span class="idp-selector-label">IdPs :</span>
+        </div>
         <div class="tunnel-info" id="tunnel-info" onclick="copyTunnelUrl()" title="Click to copy tunnel URL">
             <span style="opacity:0.6;font-size:10px;">PUBLIC URL:</span>
             <span id="tunnel-url">Loading...</span>
@@ -1199,6 +1248,7 @@
 
         <!-- ── Left Panel ── -->
         <div class="left-panel">
+            <div class="idp-accent-bar" id="idp-accent-bar"></div>
             <div class="panel-tabs">
                 <button class="panel-tab active" data-panel="endpoints">Endpoints</button>
                 <button class="panel-tab" data-panel="flowlog">Flow Log</button>
@@ -1208,6 +1258,7 @@
                 <button class="panel-tab" data-panel="oidc-settings" id="tab-oidc-settings" style="display:none;"
                     onclick="loadOIDCTab()">Settings</button>
                 <button class="panel-tab" data-panel="scim" id="tab-scim" style="display:none;">SCIM</button>
+                <button class="panel-tab" data-panel="signer" id="tab-signer" onclick="initSignerTab()">Signer</button>
             </div>
 
             <!-- Endpoints Tab -->
@@ -1491,6 +1542,10 @@
                                 <input type="checkbox" id="saml-allow-req-acs" checked>
                                 <label for="saml-allow-req-acs">Allow ACS URL from AuthnRequest</label>
                             </div>
+                            <div class="toggle-row">
+                                <input type="checkbox" id="saml-force-authn" checked>
+                                <label for="saml-force-authn">Force re-authentication (ignore existing session)</label>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1592,6 +1647,129 @@
                     <button type="button" class="btn btn-ghost btn-sm" id="oidc-add-client" onclick="addOIDCClientRow()">+ Add client</button>
                 </div>
             </div>
+
+            <!-- ── Signer Tab ── -->
+            <div class="panel-content" id="panel-signer" style="overflow-y:auto;">
+
+                <!-- User selector (shared by OIDC and SAML) -->
+                <div style="margin-bottom:12px;padding:8px 12px;background:rgba(82,75,61,.2);border:1px solid #524b3d;border-radius:6px;display:flex;align-items:center;gap:10px;">
+                    <span style="font-size:10px;font-weight:700;letter-spacing:1px;color:#a39a8b;white-space:nowrap;">FILL FROM USER</span>
+                    <select id="signer-user-select" onchange="onSignerUserSelect()"
+                        style="flex:1;background:#2c271f;color:#cec5b5;border:1px solid #524b3d;border-radius:4px;padding:4px 8px;font-size:12px;font-family:inherit;max-width:320px;">
+                        <option value="">-- Generic payload --</option>
+                    </select>
+                </div>
+
+                <!-- OIDC JWT Signer (shown in OIDC mode) -->
+                <div id="signer-oidc-section" style="display:none;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                        <h3 style="margin:0;">JWT Signer
+                            <span style="font-size:11px;color:var(--accent);font-weight:400;margin-left:8px;">RS256 &middot; maSSO's in-memory key</span>
+                        </h3>
+                    </div>
+
+                    <!-- two-column editor -->
+                    <div style="display:grid;grid-template-columns:1fr 1fr;border:1px solid #524b3d;border-radius:8px;overflow:hidden;min-height:320px;">
+
+                        <!-- Left: payload editor -->
+                        <div style="display:flex;flex-direction:column;border-right:1px solid #524b3d;">
+                            <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:var(--accent);border-bottom:1px solid #524b3d;background:color-mix(in srgb, var(--accent) 8%, transparent);">PAYLOAD</div>
+                            <textarea id="signer-jwt-payload"
+                                style="flex:1;width:100%;min-height:260px;border:none;background:transparent;color:var(--text);font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.6;resize:none;padding:12px;tab-size:2;outline:none;box-sizing:border-box;"
+                                spellcheck="false"></textarea>
+                            <div style="padding:8px 12px;border-top:1px solid #524b3d;display:flex;gap:8px;justify-content:flex-end;background:var(--bg-secondary,var(--bg));">
+                                <button class="btn btn-ghost btn-sm" onclick="resetJWTPayload()">Reset</button>
+                                <button class="btn btn-primary btn-sm" onclick="signJWT()">Sign JWT</button>
+                            </div>
+                        </div>
+
+                        <!-- Right: signed token -->
+                        <div style="display:flex;flex-direction:column;">
+                            <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:#a39a8b;border-bottom:1px solid #524b3d;background:rgba(82,75,61,.3);display:flex;justify-content:space-between;align-items:center;">
+                                <span>SIGNED</span>
+                                <button class="btn btn-ghost btn-sm" onclick="copySignerJWT()" style="font-size:10px;padding:2px 8px;">Copy</button>
+                            </div>
+                            <div id="signer-jwt-output"
+                                style="flex:1;padding:12px;font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.8;word-break:break-all;color:#a39a8b;min-height:260px;">
+                                <span style="color:#655d4f;font-style:italic;font-size:11px;">Token will appear here after signing...</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <span class="hint" style="display:block;margin:6px 0 14px;">Claims are signed byte-for-byte as typed - key order is preserved. Verifiable at <code>/keys</code> (JWKS).</span>
+
+                    <!-- Decoded breakdown + inline verification (shown after sign) -->
+                    <div id="signer-jwt-result" style="display:none;display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid #524b3d;border-radius:8px;overflow:hidden;margin-top:4px;">
+                        <div style="border-right:1px solid #524b3d;">
+                            <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:var(--accent);background:color-mix(in srgb, var(--accent) 8%, transparent);border-bottom:1px solid #524b3d;">HEADER: ALGORITHM &amp; TOKEN TYPE</div>
+                            <pre id="signer-jwt-header"
+                                style="margin:0;padding:12px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;color:#fe9832;border-bottom:1px solid #524b3d;"></pre>
+                            <div id="signer-verify-header-checks" style="padding:10px 12px;display:flex;flex-direction:column;gap:5px;"></div>
+                        </div>
+                        <div>
+                            <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:#f8b572;background:rgba(248,181,114,.07);border-bottom:1px solid #524b3d;">PAYLOAD: DATA</div>
+                            <pre id="signer-jwt-payload-decoded"
+                                style="margin:0;padding:12px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;color:#f8b572;border-bottom:1px solid #524b3d;"></pre>
+                            <div id="signer-verify-payload-checks" style="padding:10px 12px;display:flex;flex-direction:column;gap:5px;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SAML Assertion Signer (shown in SAML mode) -->
+                <div id="signer-saml-section" style="display:none;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                        <h3 style="margin:0;">SAML Assertion Signer
+                            <span style="font-size:11px;color:var(--accent);font-weight:400;margin-left:8px;">signs with IdP cert &amp; key</span>
+                        </h3>
+                    </div>
+
+                    <!-- two-column editor -->
+                    <div style="display:grid;grid-template-columns:1fr 1fr;border:1px solid #524b3d;border-radius:8px;overflow:hidden;min-height:360px;">
+
+                        <!-- Left: XML assertion editor -->
+                        <div style="display:flex;flex-direction:column;border-right:1px solid #524b3d;">
+                            <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:var(--accent);border-bottom:1px solid #524b3d;background:color-mix(in srgb, var(--accent) 8%, transparent);">ASSERTION XML</div>
+                            <textarea id="signer-saml-payload"
+                                style="flex:1;width:100%;min-height:320px;border:none;background:transparent;color:var(--text);font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.6;resize:none;padding:12px;tab-size:2;outline:none;box-sizing:border-box;"
+                                spellcheck="false"></textarea>
+                            <div style="padding:8px 12px;border-top:1px solid #524b3d;display:flex;gap:8px;justify-content:flex-end;background:var(--bg-secondary,var(--bg));">
+                                <button class="btn btn-ghost btn-sm" onclick="resetSAMLPayload()">Reset</button>
+                                <button class="btn btn-primary btn-sm" onclick="signSAMLAssertion()">Sign SAML</button>
+                            </div>
+                        </div>
+
+                        <!-- Right: base64 signed output -->
+                        <div style="display:flex;flex-direction:column;">
+                            <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:#a39a8b;border-bottom:1px solid #524b3d;background:rgba(82,75,61,.3);display:flex;justify-content:space-between;align-items:center;">
+                                <span>SIGNED</span>
+                                <button class="btn btn-ghost btn-sm" onclick="copySignerSAMLBase64()" style="font-size:10px;padding:2px 8px;">Copy Base64</button>
+                            </div>
+                            <div id="signer-saml-output"
+                                style="flex:1;padding:12px;font-family:'SF Mono',Menlo,Consolas,monospace;font-size:12px;line-height:1.8;word-break:break-all;color:#f8b572;min-height:320px;">
+                                <span style="color:#655d4f;font-style:italic;font-size:11px;">Signed base64 SAMLResponse will appear here...</span>
+                            </div>
+                        </div>
+                    </div>
+
+
+                    <!-- Result breakdown (shown after sign) -->
+                    <div id="signer-saml-result" style="display:none;border:1px solid #524b3d;border-radius:8px;overflow:hidden;margin-top:4px;">
+                        <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:var(--accent);background:color-mix(in srgb, var(--accent) 8%, transparent);border-bottom:1px solid #524b3d;display:flex;justify-content:space-between;align-items:center;">
+                            <span>RAW SIGNED XML</span>
+                            <button class="btn btn-ghost btn-sm" onclick="copySignerSAMLXML()" style="font-size:10px;padding:2px 8px;">Copy XML</button>
+                        </div>
+                        <pre id="signer-saml-xml"
+                            style="margin:0;padding:12px;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;color:#cec5b5;overflow-y:auto;max-height:480px;"></pre>
+                    </div>
+
+                    <!-- SAML verify results (shown after sign) -->
+                    <div id="signer-saml-verify" style="display:none;margin-top:8px;border:1px solid #524b3d;border-radius:8px;overflow:hidden;">
+                        <div style="padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:1px;color:#a39a8b;background:rgba(82,75,61,.3);border-bottom:1px solid #524b3d;">SIGNATURE VERIFICATION</div>
+                        <div id="signer-saml-verify-checks" style="padding:12px;display:flex;flex-direction:column;gap:6px;"></div>
+                    </div>
+                </div>
+
+            </div><!-- /panel-signer -->
 
         </div>
 
@@ -1751,7 +1929,7 @@
   "iss": "http://evil.com"
 }`,
 
-            '/oauth/revoke':
+            '/revoke':
                 `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}`,
 
             '/end_session':
@@ -1794,7 +1972,7 @@
         // ── Endpoint categories - auto-detect OIDC vs SAML from loaded config ──
         const OIDC_CATEGORIES = [
             { name: '> 1 - Core Authentication', endpoints: ['/.well-known/openid-configuration', '/authorize', '/oauth/token', '/userinfo', '/keys'] },
-            { name: '> 2 - Dynamic Registration & Session', endpoints: ['/register', '/oauth/introspect', '/oauth/revoke', '/end_session', '/device_authorization'] },
+            { name: '> 2 - Dynamic Registration & Session', endpoints: ['/register', '/oauth/introspect', '/revoke', '/end_session', '/device_authorization', '/device'] },
             { name: '> 3 - MCP Extensions', endpoints: ['/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server'] }
         ];
         const SAML_CATEGORIES = [
@@ -1842,7 +2020,7 @@
         // ═══════════════════════ ENDPOINTS ═══════════════════════
 
         function loadConfig() {
-            fetch('/dashboard/api/config').then(r => r.json()).then(data => {
+            return fetch(instanceApiBase + '/config').then(r => r.json()).then(data => {
                 currentConfigs = data;
                 renderConfigTable();
                 updateSAMLUI();
@@ -2024,7 +2202,7 @@
 
         function saveConfig(path) {
             const cfg = currentConfigs[path];
-            fetch('/dashboard/api/config', {
+            fetch(instanceApiBase + '/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2071,6 +2249,8 @@
             if (inclAttrEl) inclAttrEl.checked = getBoolOrDefault(saml.include_attribute_name_format, true);
             const allowReqAcsEl = document.getElementById('saml-allow-req-acs');
             if (allowReqAcsEl) allowReqAcsEl.checked = getBoolOrDefault(saml.allow_request_acs_url, true);
+            const forceAuthnEl = document.getElementById('saml-force-authn');
+            if (forceAuthnEl) forceAuthnEl.checked = getBoolOrDefault(saml.force_authn, true);
 
             // SP overrides
             document.getElementById('saml-acs-url').value = saml.acs_url || '';
@@ -2167,7 +2347,7 @@
         }
 
         function loadOIDCTab() {
-            fetch('/dashboard/api/oidc-config')
+            fetch(instanceApiBase + '/oidc-config')
                 .then(r => r.json())
                 .then(cfg => {
                     document.getElementById('oidc-access-lifetime').value = cfg.access_token_lifetime || 3600;
@@ -2175,7 +2355,7 @@
                     document.getElementById('oidc-always-refresh').checked = cfg.always_issue_refresh_token !== false;
                 })
                 .catch(() => {});
-            fetch('/dashboard/api/oidc-client-config')
+            fetch(instanceApiBase + '/oidc-client-config')
                 .then(r => r.json())
                 .then(body => {
                     if (body.clients && body.clients.length) {
@@ -2206,12 +2386,12 @@
                 refresh_token_lifetime: parseInt(document.getElementById('oidc-refresh-lifetime').value) || 18000,
                 always_issue_refresh_token: document.getElementById('oidc-always-refresh').checked,
             };
-            const p1 = fetch('/dashboard/api/oidc-config', {
+            const p1 = fetch(instanceApiBase + '/oidc-config', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(cfg)
             });
-            const p2 = fetch('/dashboard/api/oidc-client-config', {
+            const p2 = fetch(instanceApiBase + '/oidc-client-config', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ clients: clients })
@@ -2290,6 +2470,7 @@
             const signAssEl = document.getElementById('saml-sign-assertion');
             const inclAttrEl = document.getElementById('saml-include-attr-fmt');
             const allowReqAcsEl = document.getElementById('saml-allow-req-acs');
+            const forceAuthnEl = document.getElementById('saml-force-authn');
             const lifetimeVal = parseInt(document.getElementById('saml-lifetime').value) || 3600;
 
             const config = {
@@ -2307,6 +2488,7 @@
                 attribute_name_format: document.getElementById('saml-attr-format').value,
                 include_attribute_name_format: inclAttrEl ? inclAttrEl.checked : true,
                 allow_request_acs_url: allowReqAcsEl ? allowReqAcsEl.checked : true,
+                force_authn: forceAuthnEl ? forceAuthnEl.checked : true,
                 // SP overrides
                 acs_url: document.getElementById('saml-acs-url').value,
                 audience: document.getElementById('saml-audience').value,
@@ -2318,7 +2500,7 @@
                 mappings: mappings
             };
 
-            fetch('/dashboard/api/saml-config', {
+            fetch(instanceApiBase + '/saml-config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: SAML_PATH, config: config })
@@ -2487,7 +2669,7 @@
         let flowEntries = [];
 
         function loadFlowLog() {
-            fetch('/dashboard/api/flowlog').then(r => r.json()).then(entries => {
+            fetch(instanceApiBase + '/flowlog').then(r => r.json()).then(entries => {
                 flowEntries = entries || [];
                 renderFlowLog();
             });
@@ -2570,13 +2752,18 @@
         }
 
         function clearFlowLog() {
-            fetch('/dashboard/api/flowlog', { method: 'DELETE' }).then(() => {
+            fetch(instanceApiBase + '/flowlog', { method: 'DELETE' }).then(() => {
                 flowEntries = [];
                 renderFlowLog();
             });
         }
 
         // ═══════════════════════ NOTIFICATIONS ═══════════════════════
+        // Mute state (NOTIF_USER_OPTOUT_KEY) is a single per-browser localStorage
+        // flag, not scoped to a duo-mode instance - intercepts from either IdP A or
+        // IdP B flow through the same WebSocket message handler below and call
+        // notifyIntercept() the same way, so muting applies uniformly regardless of
+        // which IdP pill is selected or which instance the intercept came from.
 
         const NOTIF_DISMISSED_KEY = 'massoNotifPromptDismissed';
         const NOTIF_USER_OPTOUT_KEY = 'massoNotifUserOptOut';
@@ -2651,25 +2838,33 @@
 
         // ═══════════════════════ WEBSOCKET ═══════════════════════
 
-        const ws = new WebSocket('ws://' + location.host + '/dashboard/ws');
-        ws.onmessage = function (event) {
-            const msg = JSON.parse(event.data);
+        // Duo-mode state: instanceApiBase changes when the user selects an IdP.
+        // In single mode it stays at the default '/dashboard/api'.
+        let instanceApiBase = '/dashboard/api';
+        let currentIdp = null;
+        let idpInstances = [];
+        let duoMode = false;
 
-            if (msg.type === 'flowlog') {
-                addFlowEntry(msg.data);
-                return;
-            }
+        let ws = null;
 
-            if (msg.type === 'intercept') {
-                addInterceptCard(msg.data);
-                notifyIntercept(msg.data);
-                return;
+        function connectWS(path) {
+            if (ws) {
+                ws.onclose = null; // prevent reconnect loop
+                ws.close();
             }
-        };
+            ws = new WebSocket('ws://' + location.host + path);
+            ws.onmessage = function (event) {
+                const msg = JSON.parse(event.data);
+                if (msg.type === 'flowlog') { addFlowEntry(msg.data); return; }
+                if (msg.type === 'intercept') { addInterceptCard(msg.data); notifyIntercept(msg.data); return; }
+            };
+        }
+
+        connectWS('/dashboard/ws');
 
         async function loadIntercepts() {
             try {
-                const res = await fetch('/dashboard/api/intercepts');
+                const res = await fetch(instanceApiBase + '/intercepts');
                 const list = await res.json();
                 list.forEach(req => addInterceptCard(req, true));
                 if (list.length > 0) {
@@ -2814,13 +3009,16 @@
 
         function releaseReq(id) {
             const payload = document.getElementById('resp-' + id).value;
-            fetch('/dashboard/api/release/' + id, { method: 'POST', body: payload }).then(() => {
+            fetch(instanceApiBase + '/release/' + id, { method: 'POST', body: payload }).then(() => {
                 const card = document.getElementById('req-' + id);
                 if (card) card.remove();
                 pendingInterceptCount = Math.max(0, pendingInterceptCount - 1);
                 updateInterceptBadge();
-                if (!document.querySelector('.req-card')) {
+                // Scoped to #flows-container so the always-present (but hidden) mock-editor
+                // stub - also a .req-card - never counts as a remaining pending request.
+                if (!document.querySelector('#flows-container .req-card')) {
                     document.getElementById('flows-empty').style.display = 'block';
+                    closeSidePanel();
                 }
             });
         }
@@ -2831,6 +3029,18 @@
             const div = document.createElement('div');
             div.textContent = s;
             return div.innerHTML;
+        }
+
+        // Render an IdP name as HTML, bolding a trailing single-character token (e.g.
+        // the "A" in "IdP A"). Everything is escaped; names without a lone trailing
+        // character render unchanged.
+        function formatIdpLabel(name) {
+            const s = String(name == null ? '' : name);
+            const m = s.match(/^(.*\s)(\S)$/);
+            if (m && [...m[2]].length === 1) {
+                return esc(m[1]) + '<b>' + esc(m[2]) + '</b>';
+            }
+            return esc(s);
         }
 
         function autoSize(el) {
@@ -2890,13 +3100,13 @@
                 if (samlTab) samlTab.style.display = '';
                 if (oidcTab) oidcTab.style.display = 'none';
                 document.title = 'maSSO - Malicious Auth Single-Sign-On (SAML)';
-                pill.textContent = 'SAML IdP';
+                pill.textContent = duoMode ? 'SAML IdPs Duo Mode' : 'SAML IdP';
                 pill.style.background = '#a78bfa20';
                 pill.style.color = '#a78bfa';
             } else {
                 if (samlTab) samlTab.style.display = 'none';
                 if (oidcTab) oidcTab.style.display = '';
-                pill.textContent = 'OIDC IdP';
+                pill.textContent = duoMode ? 'OIDC IdPs Duo Mode' : 'OIDC IdP';
             }
         }
 
@@ -3400,13 +3610,118 @@
                 const el = document.getElementById('tunnel-url');
                 if (el) el.textContent = _serverIssuer || '(unknown)';
 
-                // Render server info section in both settings panels
                 renderServerInfoSection('server-info-oidc');
                 renderServerInfoSection('server-info-saml');
+
+                duoMode = !!info.duo;
+                if (info.duo && info.instances && info.instances.length > 0) {
+                    initDuoMode(info.instances);
+                }
+                // Refresh the header pill now that duo state is known (loadInfo and
+                // loadConfig race; the pill is set in updateSAMLUI on both paths).
+                updateSAMLUI();
             }).catch(() => {
                 const el = document.getElementById('tunnel-url');
                 if (el) el.textContent = '(unavailable)';
             });
+        }
+
+        function initDuoMode(instances) {
+            idpInstances = instances;
+            // Reveal the accent bar above the tabs; its color follows --accent, which
+            // selectIdp updates to the active IdP, making the current instance obvious.
+            const accentBar = document.getElementById('idp-accent-bar');
+            if (accentBar) accentBar.style.display = 'block';
+            const sel = document.getElementById('idp-selector');
+            if (!sel) return;
+            sel.style.display = 'flex';
+            sel.innerHTML = '<span class="idp-selector-label">IdPs:</span>';
+            instances.forEach(function(ic) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'idp-btn';
+                btn.id = 'idp-btn-' + ic.index;
+                btn.innerHTML = formatIdpLabel(ic.name);
+                btn.style.setProperty('--idp-color', ic.color);
+                btn.style.background = ic.color + '22';
+                btn.style.color = ic.color;
+                btn.style.borderColor = ic.color + '44';
+                btn.addEventListener('click', function() { selectIdp(ic.index); });
+                sel.appendChild(btn);
+            });
+            // Select first IdP by default
+            selectIdp(instances[0].index);
+        }
+
+        function selectIdp(idx) {
+            const ic = idpInstances.find(function(i) { return i.index === idx; });
+            if (!ic) return;
+            currentIdp = idx;
+            instanceApiBase = '/dashboard/api/instances/' + idx;
+
+            // Update accent color for selected IdP
+            document.documentElement.style.setProperty('--accent', ic.color);
+            document.documentElement.style.setProperty('--accent-dim', ic.color + '20');
+
+            // Update button active states
+            idpInstances.forEach(function(i) {
+                const btn = document.getElementById('idp-btn-' + i.index);
+                if (!btn) return;
+                if (i.index === idx) {
+                    btn.classList.add('active');
+                    btn.style.background = ic.color;
+                    btn.style.color = '#0d0b08';
+                } else {
+                    btn.classList.remove('active');
+                    btn.style.background = i.color + '22';
+                    btn.style.color = i.color;
+                }
+            });
+
+            // Reconnect WebSocket to instance-specific endpoint
+            connectWS('/dashboard/ws/' + idx);
+
+            // Show the selected instance's real issuer (its public tunnel URL in
+            // cloudflared mode, otherwise localhost) rather than fabricating one, so
+            // the single dashboard accurately reflects whichever IdP is selected.
+            if (ic.issuer) {
+                _serverIssuer = ic.issuer;
+                _serverIssuerSource = ic.issuer_source || _serverIssuerSource;
+            } else if (ic.port) {
+                _serverIssuer = 'http://localhost:' + ic.port + '/';
+            }
+            renderServerInfoSection('server-info-oidc');
+            renderServerInfoSection('server-info-saml');
+
+            // Reload instance-specific panels. loadConfig() calls updateSAMLUI() once
+            // the new instance's endpoints are fetched, correctly showing/hiding SAML
+            // vs OIDC tabs. loadSAMLTab() reads the currentConfigs cache that this
+            // fetch populates, so it MUST run inside this .then() - calling it right
+            // after kicking off loadConfig() (rather than after it resolves) reads the
+            // previous instance's still-cached data every time, since fetch()
+            // always resolves asynchronously. Same for the Signer panel refresh.
+            loadConfig().then(function() {
+                const signerPanel = document.getElementById('panel-signer');
+                if (signerPanel && signerPanel.classList.contains('active')) {
+                    refreshSignerForInstance();
+                }
+                const samlSettings = document.getElementById('panel-saml');
+                if (samlSettings && samlSettings.classList.contains('active')) {
+                    loadSAMLTab();
+                }
+            });
+            // Reload the Settings form for the newly selected IdP if it is open, so
+            // its per-instance OIDC config (token lifetimes, registered clients)
+            // reflects this IdP instead of the previously selected one. Without this,
+            // the stale form could be re-saved onto the wrong instance. loadOIDCTab()
+            // does its own independent fetch (not the currentConfigs cache), so it's
+            // safe to call immediately - instanceApiBase is already updated above.
+            const oidcSettings = document.getElementById('panel-oidc-settings');
+            if (oidcSettings && oidcSettings.classList.contains('active')) {
+                loadOIDCTab();
+            }
+            loadFlowLog();
+            loadIntercepts();
         }
 
         function renderServerInfoSection(sectionId) {
@@ -3434,6 +3749,426 @@
             }).catch(() => {
                 prompt('Copy this URL:', _serverIssuer);
             });
+        }
+
+        // ═══════════════════════ SIGNER TAB ═══════════════════════
+
+        let signerJWT = '';
+        let signerSAMLResult = null;
+
+        function initSignerTab() {
+            if (isSAMLMode()) {
+                document.getElementById('signer-oidc-section').style.display = 'none';
+                document.getElementById('signer-saml-section').style.display = '';
+                if (!document.getElementById('signer-saml-payload').value) {
+                    resetSAMLPayload();
+                }
+            } else {
+                document.getElementById('signer-oidc-section').style.display = '';
+                document.getElementById('signer-saml-section').style.display = 'none';
+                if (!document.getElementById('signer-jwt-payload').value) {
+                    resetJWTPayload();
+                }
+            }
+            loadSignerUsers();
+        }
+
+        // Refresh the Signer panel for the currently-selected IdP instance. Unlike
+        // initSignerTab (which only fills empty payloads), this force-regenerates the
+        // payload for the new instance's issuer/config and clears any signed token so a
+        // stale kid/signature from the previous IdP does not linger after switching.
+        function refreshSignerForInstance() {
+            if (isSAMLMode()) {
+                document.getElementById('signer-oidc-section').style.display = 'none';
+                document.getElementById('signer-saml-section').style.display = '';
+                resetSAMLPayload();
+            } else {
+                document.getElementById('signer-oidc-section').style.display = '';
+                document.getElementById('signer-saml-section').style.display = 'none';
+                resetJWTPayload();
+            }
+            loadSignerUsers();
+        }
+
+        function buildSAMLAssertionXML(opts) {
+            const randId = '_' + Math.random().toString(36).substring(2, 22);
+            const attrXml = (opts.attributes || []).map(a =>
+                `  <saml:Attribute Name="${a.name}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">\n` +
+                `    <saml:AttributeValue xsi:type="xs:string" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${a.value}</saml:AttributeValue>\n` +
+                `  </saml:Attribute>`
+            ).join('\n');
+            const attrStmt = attrXml
+                ? `\n  <saml:AttributeStatement>\n${attrXml}\n  </saml:AttributeStatement>`
+                : '';
+            return `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+    ID="${randId}"
+    Version="2.0"
+    IssueInstant="${opts.now}">
+  <saml:Issuer>${opts.issuer}</saml:Issuer>
+  <saml:Subject>
+    <saml:NameID Format="${opts.nameIdFormat}">${opts.nameId}</saml:NameID>
+    <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
+      <saml:SubjectConfirmationData NotOnOrAfter="${opts.expiry}" Recipient="${opts.acsUrl}"/>
+    </saml:SubjectConfirmation>
+  </saml:Subject>
+  <saml:Conditions NotBefore="${opts.notBefore}" NotOnOrAfter="${opts.expiry}">
+    <saml:AudienceRestriction>
+      <saml:Audience>${opts.audience}</saml:Audience>
+    </saml:AudienceRestriction>
+  </saml:Conditions>
+  <saml:AuthnStatement AuthnInstant="${opts.now}">
+    <saml:AuthnContext>
+      <saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef>
+    </saml:AuthnContext>
+  </saml:AuthnStatement>${attrStmt}
+</saml:Assertion>`;
+        }
+
+        function resetSAMLPayload() {
+            const cfg = (currentConfigs['/saml/sso'] || {}).saml_config || {};
+            const issuer = cfg.issuer_id || _serverIssuer || 'http://localhost:8081/';
+            const acsUrl = cfg.acs_url || 'https://sp.example.com/acs';
+            const audience = cfg.audience || 'https://sp.example.com';
+            const now = new Date();
+            const expiry = new Date(now.getTime() + 3600000);
+            const notBefore = new Date(now.getTime() - 60000);
+            const fmt = d => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+            const xml = buildSAMLAssertionXML({
+                nameId: 'user@example.com',
+                nameIdFormat: cfg.name_id_format || 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+                issuer, acsUrl, audience,
+                now: fmt(now), expiry: fmt(expiry), notBefore: fmt(notBefore),
+                attributes: [
+                    { name: 'email', value: 'user@example.com' },
+                    { name: 'role', value: 'Administrator' },
+                ],
+            });
+            document.getElementById('signer-saml-payload').value = xml;
+            document.getElementById('signer-saml-result').style.display = 'none';
+            document.getElementById('signer-saml-verify').style.display = 'none';
+            document.getElementById('signer-saml-output').innerHTML =
+                '<span style="color:#655d4f;font-style:italic;font-size:11px;">Signed base64 SAMLResponse will appear here...</span>';
+            signerSAMLResult = null;
+        }
+
+        function resetJWTPayload() {
+            const now = Math.floor(Date.now() / 1000);
+            const issuer = _serverIssuer || 'http://localhost:8081/';
+            const payload = {
+                iss: issuer,
+                sub: 'user@example.com',
+                aud: 'web',
+                exp: now + 3600,
+                iat: now,
+                email: 'user@example.com',
+                email_verified: true,
+                name: 'Test User'
+            };
+            document.getElementById('signer-jwt-payload').value = JSON.stringify(payload, null, 2);
+            document.getElementById('signer-jwt-result').style.display = 'none';
+            document.getElementById('signer-jwt-output').innerHTML = '<span style="color:#655d4f;font-style:italic;font-size:11px;">Token will appear here after signing...</span>';
+            document.getElementById('signer-verify-header-checks').innerHTML = '';
+            document.getElementById('signer-verify-payload-checks').innerHTML = '';
+            signerJWT = '';
+        }
+
+        async function signJWT() {
+            const rawStr = document.getElementById('signer-jwt-payload').value;
+            try {
+                const resp = await fetch(instanceApiBase + '/signer/sign-jwt', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: rawStr,
+                });
+                if (!resp.ok) {
+                    const err = await resp.json().catch(() => ({ error: resp.statusText }));
+                    showToast('Sign error: ' + (err.error || resp.statusText), 'error');
+                    return;
+                }
+                const result = await resp.json();
+                signerJWT = result.jwt || '';
+
+                // Render signed token with Doyensec palette
+                const parts = signerJWT.split('.');
+                const out = document.getElementById('signer-jwt-output');
+                if (parts.length === 3) {
+                    out.innerHTML =
+                        `<span style="color:var(--accent)">${parts[0]}</span>` +
+                        `<span style="color:#524b3d">.</span>` +
+                        `<span style="color:#f8b572">${parts[1]}</span>` +
+                        `<span style="color:#524b3d">.</span>` +
+                        `<span style="color:#a39a8b">${parts[2]}</span>`;
+                } else {
+                    out.textContent = signerJWT;
+                }
+
+                // Decode and display header + payload (pretty-printed, no height cap)
+                if (parts.length === 3) {
+                    try {
+                        const headerObj = JSON.parse(atob(parts[0]));
+                        document.getElementById('signer-jwt-header').textContent = JSON.stringify(headerObj, null, 2);
+                    } catch (_) {}
+                    try {
+                        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+                        const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
+                        const payloadDecoded = JSON.parse(atob(padded));
+                        document.getElementById('signer-jwt-payload-decoded').textContent = JSON.stringify(payloadDecoded, null, 2);
+                    } catch (_) {}
+                }
+
+                document.getElementById('signer-jwt-result').style.display = 'grid';
+                showToast('JWT signed', 'success');
+
+                // Auto-verify immediately after signing
+                await verifyJWT(signerJWT);
+            } catch (e) {
+                showToast('Error: ' + e.message, 'error');
+            }
+        }
+
+        function copySignerJWT() {
+            if (!signerJWT) return;
+            navigator.clipboard.writeText(signerJWT).then(
+                () => showToast('JWT copied', 'success'),
+                () => prompt('Copy JWT:', signerJWT)
+            );
+        }
+
+        // Header-related check names (the rest go to the payload column)
+        const _headerChecks = new Set(['Structure', 'Header', 'Signature (RS256)']);
+
+        async function verifyJWT(token) {
+            if (!token) return;
+            try {
+                const resp = await fetch(instanceApiBase + '/signer/verify-jwt', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ jwt: token }),
+                });
+                if (!resp.ok) return;
+                const data = await resp.json();
+
+                function renderCheck(c) {
+                    const color = c.pass ? '#fe9832' : '#e05555';
+                    return `<div style="display:flex;align-items:baseline;gap:8px;font-size:11px;line-height:1.5;">
+                        <span style="color:${color};font-size:13px;line-height:1;">${c.pass ? '&#10003;' : '&#10007;'}</span>
+                        <span style="color:${color};font-weight:600;">${c.name}</span>
+                        <span style="color:#a39a8b;">${c.detail}</span>
+                    </div>`;
+                }
+
+                const headerChecks  = (data.checks || []).filter(c => _headerChecks.has(c.name));
+                const payloadChecks = (data.checks || []).filter(c => !_headerChecks.has(c.name));
+
+                document.getElementById('signer-verify-header-checks').innerHTML  = headerChecks.map(renderCheck).join('');
+                document.getElementById('signer-verify-payload-checks').innerHTML = payloadChecks.map(renderCheck).join('');
+            } catch (_) {}
+        }
+
+        async function signSAMLAssertion() {
+            const assertionXml = document.getElementById('signer-saml-payload').value.trim();
+
+            if (!assertionXml) {
+                showToast('Assertion XML is required', 'error');
+                return;
+            }
+            // Pull the current instance's SAMLConfig (same cache loadSAMLTab() reads)
+            // so a manually-signed assertion matches the real login flow: a custom
+            // ACS override, non-default digest/signature algorithm, or sign_response/
+            // sign_assertion toggles configured in Settings previously had no effect
+            // here - the engine silently fell back to its own hardcoded defaults.
+            const saml = (currentConfigs[SAML_PATH] || {}).saml_config || {};
+            try {
+                const resp = await fetch(instanceApiBase + '/signer/sign-xml', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        assertion_xml: assertionXml,
+                        acs_url: saml.acs_url || '',
+                        relay_state: saml.relay_state || '',
+                        sign_response: getBoolOrDefault(saml.sign_response, true),
+                        sign_assertion: getBoolOrDefault(saml.sign_assertion, true),
+                        digest_algorithm: saml.digest_algorithm || 'sha256',
+                        signature_algorithm: saml.signature_algorithm || 'rsa-sha256',
+                        issuer_id: saml.issuer_id || '',
+                    }),
+                });
+                if (!resp.ok) {
+                    const err = await resp.json().catch(() => ({ error: resp.statusText }));
+                    showToast('Sign error: ' + (err.error || resp.statusText), 'error');
+                    return;
+                }
+                signerSAMLResult = await resp.json();
+
+                // SIGNED column: show base64
+                document.getElementById('signer-saml-output').innerHTML =
+                    `<span style="color:#f8b572">${signerSAMLResult.base64 || ''}</span>`;
+
+                // Result breakdown
+                document.getElementById('signer-saml-xml').textContent =
+                    formatXML(signerSAMLResult.xml || '');
+                document.getElementById('signer-saml-result').style.display = 'block';
+                showToast('SAML assertion signed', 'success');
+
+                // Auto-verify immediately after signing
+                await verifySAML(signerSAMLResult.base64);
+            } catch (e) {
+                showToast('Error: ' + e.message, 'error');
+            }
+        }
+
+        async function verifySAML(base64) {
+            if (!base64) return;
+            try {
+                const resp = await fetch(instanceApiBase + '/signer/verify-saml', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ base64 }),
+                });
+                if (!resp.ok) return;
+                const data = await resp.json();
+
+                function renderCheck(c) {
+                    const color = c.pass ? '#fe9832' : '#e05555';
+                    return `<div style="display:flex;align-items:baseline;gap:8px;font-size:11px;line-height:1.5;">
+                        <span style="color:${color};font-size:13px;line-height:1;">${c.pass ? '&#10003;' : '&#10007;'}</span>
+                        <span style="color:${color};font-weight:600;">${c.name}</span>
+                        <span style="color:#a39a8b;">${c.detail}</span>
+                    </div>`;
+                }
+
+                const checksEl = document.getElementById('signer-saml-verify-checks');
+                checksEl.innerHTML = (data.checks || []).map(renderCheck).join('');
+                const verdict = data.verdict || 'UNKNOWN';
+                const vc = verdict === 'ACCEPT' ? '#fe9832' : '#e05555';
+                checksEl.innerHTML += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #524b3d;font-size:12px;font-weight:700;color:${vc};">Verdict: ${verdict}</div>`;
+                document.getElementById('signer-saml-verify').style.display = '';
+            } catch (_) {}
+        }
+
+        function copySignerSAMLBase64() {
+            if (!signerSAMLResult || !signerSAMLResult.base64) return;
+            navigator.clipboard.writeText(signerSAMLResult.base64).then(
+                () => showToast('Base64 SAMLResponse copied', 'success'),
+                () => prompt('Copy Base64 SAMLResponse:', signerSAMLResult.base64)
+            );
+        }
+
+        function copySignerSAMLXML() {
+            if (!signerSAMLResult || !signerSAMLResult.xml) return;
+            navigator.clipboard.writeText(signerSAMLResult.xml).then(
+                () => showToast('XML copied', 'success'),
+                () => prompt('Copy XML:', signerSAMLResult.xml)
+            );
+        }
+
+
+        // ═══════════════════════ SIGNER USER SELECTOR ═══════════════════════
+
+        async function loadSignerUsers() {
+            try {
+                const resp = await fetch('/dashboard/api/users');
+                if (!resp.ok) return;
+                const users = await resp.json();
+                const sel = document.getElementById('signer-user-select');
+                sel.innerHTML = '<option value="">-- Generic payload --</option>';
+                (users || []).forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = u.id;
+                    opt.textContent = (u.username || u.id) + (u.email ? ' <' + u.email + '>' : '');
+                    sel.appendChild(opt);
+                });
+                sel._users = users || [];
+            } catch (_) {}
+        }
+
+        function onSignerUserSelect() {
+            const sel = document.getElementById('signer-user-select');
+            const userId = sel.value;
+            if (!userId) {
+                if (isSAMLMode()) resetSAMLPayload();
+                else resetJWTPayload();
+                return;
+            }
+            const user = (sel._users || []).find(u => u.id === userId);
+            if (!user) return;
+            if (isSAMLMode()) fillSAMLFromUser(user);
+            else fillJWTFromUser(user);
+        }
+
+        function fillJWTFromUser(user) {
+            const now = Math.floor(Date.now() / 1000);
+            const issuer = _serverIssuer || 'http://localhost:8081/';
+            const nameParts = [user.first_name, user.last_name].filter(Boolean);
+            const name = nameParts.join(' ') || user.username || user.id;
+            const payload = {
+                iss: issuer,
+                sub: user.email || user.username || user.id,
+                aud: 'web',
+                exp: now + 3600,
+                iat: now,
+                email: user.email || '',
+                email_verified: user.email_verified || false,
+                name,
+                preferred_username: user.username || '',
+            };
+            if (user.first_name) payload.given_name = user.first_name;
+            if (user.last_name) payload.family_name = user.last_name;
+            if (user.is_admin) payload.roles = ['admin'];
+            const knownKeys = new Set(['id','username','password','first_name','last_name','email',
+                'email_verified','phone','phone_verified','preferred_language','is_admin']);
+            Object.keys(user).forEach(k => {
+                if (!knownKeys.has(k) && !(k in payload) && user[k] !== null && user[k] !== undefined)
+                    payload[k] = user[k];
+            });
+            document.getElementById('signer-jwt-payload').value = JSON.stringify(payload, null, 2);
+            document.getElementById('signer-jwt-result').style.display = 'none';
+            document.getElementById('signer-jwt-output').innerHTML =
+                '<span style="color:#655d4f;font-style:italic;font-size:11px;">Token will appear here after signing...</span>';
+            document.getElementById('signer-verify-header-checks').innerHTML = '';
+            document.getElementById('signer-verify-payload-checks').innerHTML = '';
+            signerJWT = '';
+        }
+
+        function fillSAMLFromUser(user) {
+            const cfg = (currentConfigs['/saml/sso'] || {}).saml_config || {};
+            const issuer = cfg.issuer_id || _serverIssuer || 'http://localhost:8081/';
+            const acsUrl = cfg.acs_url || 'https://sp.example.com/acs';
+            const audience = cfg.audience || 'https://sp.example.com';
+            const nameId = user.email || user.username || user.id;
+            const nameIdFormat = cfg.name_id_format || 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
+            const now = new Date();
+            const expiry = new Date(now.getTime() + 3600000);
+            const notBefore = new Date(now.getTime() - 60000);
+            const fmt = d => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+            const attributes = [];
+            if (user.email) attributes.push({ name: 'email', value: user.email });
+            if (user.username) attributes.push({ name: 'username', value: user.username });
+            const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ');
+            if (fullName) attributes.push({ name: 'name', value: fullName });
+            if (user.first_name) attributes.push({ name: 'givenName', value: user.first_name });
+            if (user.last_name) attributes.push({ name: 'surname', value: user.last_name });
+            if (user.is_admin) attributes.push({ name: 'role', value: 'admin' });
+            const knownKeys = new Set(['id','username','password','first_name','last_name','email',
+                'email_verified','phone','phone_verified','preferred_language','is_admin']);
+            Object.keys(user).forEach(k => {
+                if (!knownKeys.has(k) && user[k] !== null && user[k] !== undefined)
+                    attributes.push({ name: k, value: String(user[k]) });
+            });
+
+            const xml = buildSAMLAssertionXML({
+                nameId, nameIdFormat, issuer, acsUrl, audience,
+                now: fmt(now), expiry: fmt(expiry), notBefore: fmt(notBefore),
+                attributes,
+            });
+            document.getElementById('signer-saml-payload').value = xml;
+            document.getElementById('signer-saml-result').style.display = 'none';
+            document.getElementById('signer-saml-verify').style.display = 'none';
+            document.getElementById('signer-saml-output').innerHTML =
+                '<span style="color:#655d4f;font-style:italic;font-size:11px;">Signed base64 SAMLResponse will appear here...</span>';
+            signerSAMLResult = null;
         }
 
         // ── Init ──

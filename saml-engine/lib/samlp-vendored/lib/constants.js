@@ -34,13 +34,21 @@ module.exports.ELEMENTS = {
   },
 };
 
+// rsa-sha512/sha512 were missing here: selecting "RSA-SHA512"/"SHA-512" in the
+// dashboard's SAML Settings tab made this lookup return undefined, which
+// SignedXml silently treats as "use the library default" (rsa-sha1/sha1) -
+// downgrading a real SP-facing signature to the weakest, legacy algorithm with
+// no error or warning. The URIs below match xml-crypto's own SignedXml.HashAlgorithms
+// / SignatureAlgorithms registry (lib/xml-crypto/lib/signed-xml.js) exactly.
 module.exports.ALGORITHMS = {
   SIGNATURE: {
     'rsa-sha256': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+    'rsa-sha512': 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
     'rsa-sha1':  'http://www.w3.org/2000/09/xmldsig#rsa-sha1'
   },
   DIGEST: {
     'sha256': 'http://www.w3.org/2001/04/xmlenc#sha256',
+    'sha512': 'http://www.w3.org/2001/04/xmlenc#sha512',
     'sha1': 'http://www.w3.org/2000/09/xmldsig#sha1'
   }
 };

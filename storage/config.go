@@ -18,8 +18,8 @@ type SAMLConfig struct {
 	Mappings []SAMLAttributeMapping `json:"mappings,omitempty"`
 
 	// Signing
-	SignResponse  *bool  `json:"sign_response,omitempty"`  // default: true
-	SignAssertion *bool  `json:"sign_assertion,omitempty"` // default: true
+	SignResponse       *bool  `json:"sign_response,omitempty"`       // default: true
+	SignAssertion      *bool  `json:"sign_assertion,omitempty"`      // default: true
 	DigestAlgorithm    string `json:"digest_algorithm,omitempty"`    // sha1, sha256, sha512
 	SignatureAlgorithm string `json:"signature_algorithm,omitempty"` // rsa-sha1, rsa-sha256, rsa-sha512
 
@@ -34,10 +34,10 @@ type SAMLConfig struct {
 	AuthnContextClassRef string `json:"authn_context_class_ref,omitempty"` // e.g. PasswordProtectedTransport
 
 	// SP configuration overrides
-	AcsUrl      string `json:"acs_url,omitempty"`      // ACS URL override
-	Audience    string `json:"audience,omitempty"`     // Audience/Recipient override
-	Recipient   string `json:"recipient,omitempty"`    // Recipient override
-	Destination string `json:"destination,omitempty"`  // Destination override
+	AcsUrl      string `json:"acs_url,omitempty"`     // ACS URL override
+	Audience    string `json:"audience,omitempty"`    // Audience/Recipient override
+	Recipient   string `json:"recipient,omitempty"`   // Recipient override
+	Destination string `json:"destination,omitempty"` // Destination override
 
 	// Misc
 	AllowRequestAcsUrl *bool  `json:"allow_request_acs_url,omitempty"` // default: true

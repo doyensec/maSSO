@@ -19,6 +19,8 @@ Why maSSO?
 - Includes an optional **SCIM client** for testing, also supports pulling users from target Service Providers
 - Lets you set each endpoint independently to **pass-through**, **mock**, **intercept**, or **intercept-before-sign** mode from a local dashboard
 - **OIDC & SAML signing intercepts**: For OIDC, capture the upstream-issued `id_token`, edit the JSON, and re-sign with maSSO's RSA key. For SAML, capture unsigned assertion XML, edit it in the structured form and raw XML panes, then sign the edited version
+- **Signer tab**: standalone tool for signing and verifying tokens at any time, craft and sign arbitrary JWTs (OIDC mode) or SAML assertion XML (SAML mode), verify signatures, inspect checks, no active flow required
+- **Duo mode** (`--duo`): launch two independent IdP instances from a single command, manageable from one dashboard with per-instance color coding, built for cross-organization access tests
 - Supports **Cloudflare Quick Tunnels** (`--cloudflared`) for zero-config public exposure
 
 Built on [`zitadel/oidc`](https://github.com/zitadel/oidc) (OIDC IdP) and [`mcguinness/node-samlp`](https://github.com/mcguinness/saml-idp) (SAML IdP).
@@ -86,6 +88,12 @@ The IdP and dashboard run on **separate ports**. Only the IdP port (`--port`) sh
 
 # OIDC with a manually-managed tunnel
 ./masso oidc --issuer https://my-tunnel.example.com/
+
+# Duo mode - two OIDC IdPs, one dashboard, for cross-org tests
+./masso oidc --duo --name-a "Acme Corp" --name-b "Contoso"
+
+# Duo mode - two SAML IdPs (configure each IdP's ACS/audience from the dashboard Settings tab after startup)
+./masso saml --duo
 ```
 
 ---
@@ -108,6 +116,12 @@ The IdP and dashboard run on **separate ports**. Only the IdP port (`--port`) sh
 | `--any-redirect` | `false` | Allow any callback URL (`*`) without shell-escaping `*` |
 | `--db` | `data.db` | SQLite database path |
 | `--cloudflared` | `false` | Auto-tunnel via Cloudflare and use its URL as issuer |
+| `--duo` | `false` | Start two IdP instances (A on `--port`, B on `--port-b`) |
+| `--port-b` | `--port + 2` | Port for the second IdP in duo mode (skips the default `--dash-port`) |
+| `--name-a` | `IdP A` | Label for IdP A shown in the dashboard |
+| `--name-b` | `IdP B` | Label for IdP B shown in the dashboard |
+| `--color-a` | `#fe9832` | Accent color for IdP A (amber) |
+| `--color-b` | `#4a9eff` | Accent color for IdP B (blue) |
 
 **Configure your SP with:**
 
@@ -150,6 +164,12 @@ The IdP and dashboard run on **separate ports**. Only the IdP port (`--port`) sh
 | `--node-port` | `7070` | Internal port for the Node.js SAML engine |
 | `--db` | `data.db` | SQLite database path |
 | `--cloudflared` | `false` | Auto-tunnel via Cloudflare and use its URL as issuer |
+| `--duo` | `false` | Start two SAML IdP instances (A on `--port`, B on `--port-b`) |
+| `--port-b` | `--port + 2` | Port for the second IdP in duo mode (skips the default `--dash-port`) |
+| `--name-a` | `IdP A` | Label for IdP A shown in the dashboard |
+| `--name-b` | `IdP B` | Label for IdP B shown in the dashboard |
+| `--color-a` | `#fe9832` | Accent color for IdP A |
+| `--color-b` | `#4a9eff` | Accent color for IdP B |
 
 **Configure your SP with:**
 

@@ -100,11 +100,11 @@ type Session struct {
 	RawUserInfo      string
 	RawDiscovery     string
 
-	AccessToken  string
-	RefreshToken string
-	IDToken      string
-	TokenType    string
-	ExpiresIn    int
+	AccessToken   string
+	RefreshToken  string
+	IDToken       string
+	TokenType     string
+	ExpiresIn     int
 	IDClaims      map[string]any
 	IDTokenChecks []ValidationCheck
 	UserInfo      map[string]any
