@@ -19,7 +19,6 @@ const (
 	// zitadel default revocation path (see [op.defaultRevocationEndpoint] = "revoke", not oauth/revoke)
 	PathRevoke     = "revoke"
 	PathDeviceAuth = "device_authorization"
-	PathPAR        = "as/par"
 	PathEndSession = "end_session"
 )
 
@@ -35,7 +34,6 @@ type Endpoints struct {
 	IntrospectionEndpoint  string
 	EndSessionEndpoint     string
 	DeviceAuthEndpoint     string
-	PAREndpoint            string
 	OpenIDConfigurationURL string
 	AuthServerMetadataURL  string
 	ProtectedResourceURL   string
@@ -59,7 +57,6 @@ func NewEndpoints(issuer string) Endpoints {
 		IntrospectionEndpoint:  j(PathIntrospect),
 		EndSessionEndpoint:     j(PathEndSession),
 		DeviceAuthEndpoint:     j(PathDeviceAuth),
-		PAREndpoint:            j(PathPAR),
 		OpenIDConfigurationURL: issuer + PathOpenIDConfiguration,
 		AuthServerMetadataURL:  issuer + PathAuthServerMetadata,
 		ProtectedResourceURL:   issuer + PathProtectedResource,
@@ -92,7 +89,6 @@ func OAuthAuthorizationServer(issuer string) map[string]any {
 		"introspection_endpoint":                e.IntrospectionEndpoint,
 		"end_session_endpoint":                  e.EndSessionEndpoint,
 		"device_authorization_endpoint":         e.DeviceAuthEndpoint,
-		"pushed_authorization_request_endpoint": e.PAREndpoint,
 		"scopes_supported":                      PublicAuthorizationServerScopeStrings(),
 		"response_types_supported":              ResponseTypeStrings(),
 		"grant_types_supported":                 GrantTypeStrings(),

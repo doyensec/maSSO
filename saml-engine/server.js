@@ -124,13 +124,24 @@ MaliciousProfileMapper.prototype.getClaims = function () {
   const u = this.user;
   const config = this.samlConfig || {};
   const mappings = config.mappings || [];
-  
+
   // Dynamically update metadata for this instance so samlp knows the NameFormats
   this.metadata = mappings.map(m => ({
     id: m.saml_name,
     optional: true,
     nameFormat: m.format || 'urn:oasis:names:tc:SAML:2.0:attrname-format:basic'
   }));
+
+  // Per-mapping NameFormat overrides, keyed by the OUTPUT saml_name - saml20.js's
+  // attribute-rendering loop otherwise falls back to its own heuristic based on
+  // the attribute name string (URI-shaped -> "uri", else -> "basic"), completely
+  // ignoring both this per-mapping "format" field and the global
+  // "attribute_name_format" Settings dropdown. samlp.js reads this off the
+  // profileMapper instance and forwards it alongside attributeNameFormat.
+  this.attributeFormats = {};
+  mappings.forEach(m => {
+    if (m.format) this.attributeFormats[m.saml_name] = resolveAttrNameFormat(m.format);
+  });
 
   const claims = {};
 
@@ -224,8 +235,25 @@ function buildIdpOptions(samlConfig) {
     logoutEndpointPaths:    { redirect: '/saml/slo', post: '/saml/slo' },
     sessionIndex: cfg.session_index || '_' + require('crypto').randomBytes(16).toString('hex'),
 
+    // "Allow ACS URL from AuthnRequest" (allowRequestAcs): when no static acsUrl
+    // is configured, read the SP's real AssertionConsumerServiceURL straight off
+    // the incoming AuthnRequest instead of falling back to just the audience
+    // (entityID) - the previous req.body._acsUrl fallback was dead code, since
+    // nothing in the samlp/saml libraries ever sets that field, so this always
+    // silently fell through to the entityID (no path) as the "dynamic" ACS.
+    // destination/recipient were computed above from static config only (before
+    // any request is seen), so they need the same dynamic value applied here -
+    // getPostURL is invoked as opts.getPostURL(...), so `this` is the same opts
+    // object getSamlResponse signs from; mutating it here is what makes the
+    // signed Destination/Recipient match the ACS the SP will actually POST to.
     getPostURL: function (aud, samlRequestDom, req, callback) {
-      const url = acsUrl || (req.body && req.body._acsUrl) || aud || '';
+      let dynamicAcs;
+      if (allowRequestAcs && samlRequestDom && samlRequestDom.documentElement) {
+        dynamicAcs = samlRequestDom.documentElement.getAttribute('AssertionConsumerServiceURL') || undefined;
+      }
+      const url = acsUrl || dynamicAcs || aud || '';
+      if (!cfg.destination) this.destination = url;
+      if (!cfg.recipient) this.recipient = url;
       callback(null, url);
     },
 
@@ -346,6 +374,7 @@ app.post('/sign-xml', function (req, res) {
   const signAssertion = req.body.sign_assertion !== false;
   const digestAlg     = req.body.digest_algorithm    || 'sha256';
   const sigAlg        = req.body.signature_algorithm || 'rsa-sha256';
+  const issuer        = req.body.issuer_id || ISSUER;
 
   if (!assertionXml) {
     return res.status(400).json({ error: 'assertion_xml is required' });
@@ -360,7 +389,11 @@ app.post('/sign-xml', function (req, res) {
 
   const digestAlgUri = {
     'sha256': 'http://www.w3.org/2001/04/xmlenc#sha256',
-    'sha512': 'http://www.w3.org/2001/04/xmldsig-more#sha512',
+    // xml-crypto registers sha512 under the xmlenc namespace, not xmldsig-more
+    // (that namespace is for the *signature* algorithms below) - the previous
+    // xmldsig-more URI here matched no entry in SignedXml.HashAlgorithms, so
+    // signing with SHA-512 always failed with "hash algorithm ... is not supported".
+    'sha512': 'http://www.w3.org/2001/04/xmlenc#sha512',
     'sha1':   'http://www.w3.org/2000/09/xmldsig#sha1',
   };
   const sigAlgUri = {
@@ -390,7 +423,7 @@ app.post('/sign-xml', function (req, res) {
       instant:           samlUtils.generateInstant(),
       destination:       acsUrl || undefined,
       inResponseTo:      undefined,
-      issuer:            ISSUER,
+      issuer:            issuer,
       samlStatusCode:    constants.STATUS.SUCCESS,
       samlStatusMessage: null,
       assertion:         assertion,

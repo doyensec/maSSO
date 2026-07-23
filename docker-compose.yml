@@ -8,16 +8,16 @@ services:
       MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
       # Default 0 (single IdP); set 1 to run two independent IdP instances (--duo)
       MASSO_DUO: "${MASSO_DUO:-0}"
+      # OIDC client quick-setup - single mode only. entrypoint.sh omits these
+      # flags entirely when MASSO_DUO is set (masso rejects them with --duo);
+      # configure each IdP's client from the dashboard's Settings tab instead.
+      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID:-web}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:-secret}"
+      OIDC_REDIRECT_URI: "${OIDC_REDIRECT_URI:-http://localhost:9999/callback}"
     command:
       - oidc
       - --issuer
       - "${MASSO_ISSUER:-http://localhost:8081/}"
-      - --client-id
-      - "${OIDC_CLIENT_ID:-web}"
-      - --client-secret
-      - "${OIDC_CLIENT_SECRET:-secret}"
-      - --redirect-uri
-      - "${OIDC_REDIRECT_URI:-http://localhost:9999/callback}"
     ports:
       - "${MASSO_PORT:-8081}:8081"       # IdP endpoints - expose via tunnel
       - "${MASSO_PORT_B:-8083}:8083"     # IdP B endpoints (duo mode only; unused otherwise)
@@ -36,14 +36,16 @@ services:
       MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
       # Default 0 (single IdP); set 1 to run two independent IdP instances (--duo)
       MASSO_DUO: "${MASSO_DUO:-0}"
+      # SAML ACS/audience - single mode only. entrypoint.sh omits these flags
+      # entirely when MASSO_DUO is set (masso rejects them with --duo); each
+      # IdP falls back to the ACS from the SP's AuthnRequest, or configure it
+      # explicitly per instance from the dashboard's Settings tab.
+      SAML_ACS_URL: "${SAML_ACS_URL:-}"
+      SAML_AUDIENCE: "${SAML_AUDIENCE:-}"
     command:
       - saml
       - --issuer
       - "${MASSO_ISSUER:-http://localhost:8081/}"
-      - --acs
-      - "${SAML_ACS_URL:-}"
-      - --audience
-      - "${SAML_AUDIENCE:-}"
     ports:
       - "${MASSO_PORT:-8081}:8081"       # IdP endpoints - expose via tunnel
       - "${MASSO_PORT_B:-8083}:8083"     # IdP B endpoints (duo mode only; unused otherwise)

@@ -1747,7 +1747,6 @@
                         </div>
                     </div>
 
-                    <span class="hint" style="display:block;margin:6px 0 14px;">Edit the raw SAML assertion XML byte-for-byte.</span>
 
                     <!-- Result breakdown (shown after sign) -->
                     <div id="signer-saml-result" style="display:none;border:1px solid #524b3d;border-radius:8px;overflow:hidden;margin-top:4px;">
@@ -1926,7 +1925,7 @@
   "iss": "http://evil.com"
 }`,
 
-            '/oauth/revoke':
+            '/revoke':
                 `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}`,
 
             '/end_session':
@@ -1969,7 +1968,7 @@
         // ── Endpoint categories - auto-detect OIDC vs SAML from loaded config ──
         const OIDC_CATEGORIES = [
             { name: '> 1 - Core Authentication', endpoints: ['/.well-known/openid-configuration', '/authorize', '/oauth/token', '/userinfo', '/keys'] },
-            { name: '> 2 - Dynamic Registration & Session', endpoints: ['/register', '/oauth/introspect', '/oauth/revoke', '/end_session', '/device_authorization'] },
+            { name: '> 2 - Dynamic Registration & Session', endpoints: ['/register', '/oauth/introspect', '/revoke', '/end_session', '/device_authorization', '/device'] },
             { name: '> 3 - MCP Extensions', endpoints: ['/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server'] }
         ];
         const SAML_CATEGORIES = [
@@ -3685,26 +3684,30 @@
 
             // Reload instance-specific panels. loadConfig() calls updateSAMLUI() once
             // the new instance's endpoints are fetched, correctly showing/hiding SAML
-            // vs OIDC tabs. Once currentConfigs reflects the new instance, refresh the
-            // Signer panel if it is open so its payload, accent and signed token/kid
-            // switch to the selected IdP instead of showing the previous one's.
+            // vs OIDC tabs. loadSAMLTab() reads the currentConfigs cache that this
+            // fetch populates, so it MUST run inside this .then() - calling it right
+            // after kicking off loadConfig() (rather than after it resolves) reads the
+            // previous instance's still-cached data every time, since fetch()
+            // always resolves asynchronously. Same for the Signer panel refresh.
             loadConfig().then(function() {
                 const signerPanel = document.getElementById('panel-signer');
                 if (signerPanel && signerPanel.classList.contains('active')) {
                     refreshSignerForInstance();
                 }
+                const samlSettings = document.getElementById('panel-saml');
+                if (samlSettings && samlSettings.classList.contains('active')) {
+                    loadSAMLTab();
+                }
             });
             // Reload the Settings form for the newly selected IdP if it is open, so
-            // its per-instance OIDC/SAML config (token lifetimes, registered clients)
+            // its per-instance OIDC config (token lifetimes, registered clients)
             // reflects this IdP instead of the previously selected one. Without this,
-            // the stale form could be re-saved onto the wrong instance.
+            // the stale form could be re-saved onto the wrong instance. loadOIDCTab()
+            // does its own independent fetch (not the currentConfigs cache), so it's
+            // safe to call immediately - instanceApiBase is already updated above.
             const oidcSettings = document.getElementById('panel-oidc-settings');
             if (oidcSettings && oidcSettings.classList.contains('active')) {
                 loadOIDCTab();
-            }
-            const samlSettings = document.getElementById('panel-saml');
-            if (samlSettings && samlSettings.classList.contains('active')) {
-                loadSAMLTab();
             }
             loadFlowLog();
             loadIntercepts();
@@ -3959,14 +3962,25 @@
                 showToast('Assertion XML is required', 'error');
                 return;
             }
+            // Pull the current instance's SAMLConfig (same cache loadSAMLTab() reads)
+            // so a manually-signed assertion matches the real login flow: a custom
+            // ACS override, non-default digest/signature algorithm, or sign_response/
+            // sign_assertion toggles configured in Settings previously had no effect
+            // here - the engine silently fell back to its own hardcoded defaults.
+            const saml = (currentConfigs[SAML_PATH] || {}).saml_config || {};
             try {
                 const resp = await fetch(instanceApiBase + '/signer/sign-xml', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         assertion_xml: assertionXml,
-                        sign_response: true,
-                        sign_assertion: true,
+                        acs_url: saml.acs_url || '',
+                        relay_state: saml.relay_state || '',
+                        sign_response: getBoolOrDefault(saml.sign_response, true),
+                        sign_assertion: getBoolOrDefault(saml.sign_assertion, true),
+                        digest_algorithm: saml.digest_algorithm || 'sha256',
+                        signature_algorithm: saml.signature_algorithm || 'rsa-sha256',
+                        issuer_id: saml.issuer_id || '',
                     }),
                 });
                 if (!resp.ok) {

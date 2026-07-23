@@ -41,8 +41,8 @@ The port is added consistently to the `iss` claim, discovery/metadata, and the p
 
 Rules:
 
-- **`https://…` issuers are never changed** — TLS almost always means a proxy/tunnel on 443.
-- **An explicit port disables the behaviour** — if a reverse proxy fronts the IdP on a standard port, set it explicitly, e.g. `--issuer http://myhost:80/` (or use `https://`).
+- **`https://…` issuers are never changed**: TLS almost always means a proxy/tunnel on 443.
+- **An explicit port disables the behaviour**: if a reverse proxy fronts the IdP on a standard port, set it explicitly, e.g. `--issuer http://myhost:80/` (or use `https://`).
 
 ---
 
@@ -107,16 +107,16 @@ Full SAML IdP settings reference (signing algorithms, attribute mappings, SP ove
 
 ## Signer Tab
 
-The Signer tab lets you craft, sign, and verify tokens at any time — no active authentication flow is needed. Useful for preparing test payloads, verifying that SP signature enforcement actually works, and confirming that a token you built is cryptographically valid before replaying it.
+The Signer tab lets you craft, sign, and verify tokens at any time, no active authentication flow is needed. Useful for preparing test payloads, verifying that SP signature enforcement actually works, and confirming that a token you built is cryptographically valid before replaying it.
 
-> In [duo mode](#duo-mode) the Signer always uses the **currently selected IdP's own key** — each instance has an independent OIDC RSA key (distinct `kid`, served at that instance's `/keys`) and SAML certificate (advertised in that instance's `/metadata`). Switch instances with the top-bar pills before signing to target the other IdP. Both instances **share the same users pool** (one SQLite user database), so the account picker offers the same test accounts regardless of the selected IdP.
+> In [duo mode](#duo-mode) the Signer always uses the **currently selected IdP's own key**, each instance has an independent OIDC RSA key (distinct `kid`, served at that instance's `/keys`) and SAML certificate (advertised in that instance's `/metadata`). Switch instances with the top-bar pills before signing to target the other IdP. Both instances **share the same users pool** (one SQLite user database), so the account picker offers the same test accounts regardless of the selected IdP.
 
-### OIDC Mode — JWT Signer / Verifier
+### OIDC Mode: JWT Signer / Verifier
 
 **Signing**
 
 1. Open the **Signer** tab. An editable JSON payload is pre-populated with a standard `sub`, `email`, `iat`, `exp` skeleton.
-2. Edit any claims — add, remove, or modify fields freely.
+2. Edit any claims, add, remove, or modify fields freely.
 3. Click **Sign JWT**. maSSO signs the payload with its current RSA private key (RS256) and returns a compact JWT string.
 4. Copy the JWT with the **Copy** button or send it directly to the SP.
 
@@ -128,12 +128,12 @@ The Signer tab lets you craft, sign, and verify tokens at any time — no active
 
 > The signing key is the same one served at `/keys` (JWKS). Tokens signed here will pass the SP's signature verification.
 
-### SAML Mode — Assertion Signer / Verifier
+### SAML Mode: Assertion Signer / Verifier
 
 **Signing**
 
 1. Open the **Signer** tab. An unsigned SAML Assertion XML is pre-populated and editable byte-for-byte.
-2. Edit the XML directly — change `NameID`, attributes, conditions, audience, or any element.
+2. Edit the XML directly, change `NameID`, attributes, conditions, audience, or any element.
 3. Click **Sign Assertion**. The Node.js SAML engine wraps the assertion in a `samlp:Response`, signs it with the IdP private key, and returns a base64-encoded `SAMLResponse`.
 4. Use **Copy Base64** to copy the encoded response.
 5. Optionally paste back the base64 into **Verify SAMLResponse** to confirm the signature is accepted.
@@ -154,9 +154,9 @@ Duo mode starts **two fully independent IdP instances** from a single command, e
 
 ### When to use it
 
-- Testing **cross-organization access control** — configure IdP A as "Acme Corp" and IdP B as "Contoso Corp", then verify the SP correctly rejects tokens from the wrong organization's IdP.
-- Running **parallel flows** — trigger an authorization in both instances simultaneously without restarting.
-- Comparing **SP behaviour** — different clients or configurations against the same shared user database.
+- Testing **cross-organization access control**, configure IdP A as "Acme Corp" and IdP B as "Contoso Corp", then verify the SP correctly rejects tokens from the wrong organization's IdP.
+- Running **parallel flows**, trigger an authorization in both instances simultaneously without restarting.
+- Comparing **SP behaviour**, different clients or configurations against the same shared user database.
 
 Both instances share the SQLite user database, so test accounts are available in both without duplication.
 
@@ -164,22 +164,32 @@ Both instances share the SQLite user database, so test accounts are available in
 
 ```bash
 # Two OIDC IdPs - A on :8081, B on :8083 (auto), dashboard on :8082
-# Names default to "IdP A" and "IdP B" — no flags needed
+# Names default to "IdP A" and "IdP B", no flags needed
 ./masso oidc --duo
 
 # Explicit ports
 ./masso oidc --duo --port 8081 --port-b 8084 --dash-port 8085
 
-# Two SAML IdPs with explicit SP config (same ACS/audience used for both - configure per-instance via dashboard)
-./masso saml --duo --acs https://sp.example.com/acs --audience https://sp.example.com
+# Two SAML IdPs - --acs/--audience are not accepted with --duo; configure each
+# IdP's ACS/audience independently from the dashboard's Settings tab once both are up
+./masso saml --duo
 
 # Custom colors (any CSS hex)
 ./masso oidc --duo --color-a "#a78bfa" --color-b "#34d399" --name-a "Purple IdP" --name-b "Green IdP"
 ```
 
+**Single-IdP "quick setup" flags are rejected with `--duo`:** `--client-id`,
+`--client-secret`, `--redirect-uri`, `--any-redirect` (OIDC) and `--acs`,
+`--audience` (SAML) each only have one obvious target once there are two IdPs -
+maSSO exits immediately (before starting any tunnel or subprocess) if one of
+these is passed together with `--duo`. Start duo mode with `--duo` alone, then
+configure each IdP independently from the dashboard's **Settings** tab once
+both instances are up. Single mode keeps all of these flags for fast one-shot
+runs.
+
 ### Ports and issuers in duo mode
 
-The local listen ports are the **same whether or not `--cloudflared` is used** — the
+The local listen ports are the **same whether or not `--cloudflared` is used**, the
 tunnels simply forward to them. With the defaults (`--port 8081`), duo mode uses:
 
 | Component | Flag | Default |
@@ -203,7 +213,7 @@ metadata / assertion issuer) depends on `--cloudflared`:
 | **with `--cloudflared`** | `https://<random-a>.trycloudflare.com/` | `https://<random-b>.trycloudflare.com/` |
 
 With `--cloudflared`, **each IdP gets its own quick tunnel** (two `cloudflared`
-processes). IdP A's tunnel is required — startup fails if it can't be established;
+processes). IdP A's tunnel is required, startup fails if it can't be established;
 IdP B's is best-effort and falls back to `http://localhost:8083/` (with a warning)
 if it can't come up. Both tunnels are terminated on shutdown.
 
@@ -214,25 +224,26 @@ if it can't come up. Both tunnels are terminated on shutdown.
 
 ### Using the dashboard in duo mode
 
-The top bar gains two colored pills — one per IdP. Click a pill to switch the dashboard context:
+The top bar gains two colored pills, one per IdP. Click a pill to switch the dashboard context:
 
-- All panel data (Endpoints, Intercept queue, Flow Log, Settings, Signer) updates to the selected instance. Editing and saving from the **Settings** tab (OIDC token lifetimes / client config, or SAML IdP options) applies **only to the currently selected IdP** — each instance's settings are stored separately.
-- The `--accent` color changes to the instance's color — including a colored bar across the top of the tabs header — so you always know which IdP you are looking at. The header pill reads `OIDC IdPs Duo Mode` / `SAML IdPs Duo Mode` (versus `OIDC IdP` / `SAML IdP` in single mode).
+- All panel data (Endpoints, Intercept queue, Flow Log, Settings, Signer) updates to the selected instance. Editing and saving from the **Settings** tab (OIDC token lifetimes / client config, or SAML IdP options) applies **only to the currently selected IdP**; each instance's settings are stored separately.
+- The `--accent` color changes to the instance's color, including a colored bar across the top of the tabs header, so you always know which IdP you are looking at. The header pill reads `OIDC IdPs Duo Mode` / `SAML IdPs Duo Mode` (versus `OIDC IdP` / `SAML IdP` in single mode).
 - The **Signer** signs with the selected instance's own key, so the resulting token/`kid` (OIDC) or certificate (SAML) matches that IdP; switching instances regenerates the signer payload for the new one.
 - The WebSocket reconnects to the selected instance's channel; intercepts from both instances are tracked independently.
-- The **Users** and **SCIM** tabs are shared — they always show the common user database.
+- The **Users** and **SCIM** tabs are shared; they always show the common user database.
 
 ### Testing duo mode with a Service Provider
 
-`test/duo-sp/` is a single SP that logs in against **both** duo IdPs (A and B) over **both** OIDC and SAML, and verifies which IdP issued each credential — ideal for cross-organization access tests.
+`test/duo-sp/` is a single SP that logs in against **both** duo IdPs (A and B) over **both** OIDC and SAML, and verifies which IdP issued each credential, ideal for cross-organization access tests.
 
 ```bash
 # OIDC duo
 ./masso oidc --duo
 cd test/duo-sp && go build -o duo-sp . && ./duo-sp    # open http://localhost:9999
 
-# SAML duo (SP ACS/audience must match)
-./masso saml --duo --acs http://localhost:9999/saml/acs --audience http://localhost:9999
+# SAML duo (--acs/--audience are not accepted with --duo; set each IdP's
+# ACS/audience to match the SP from the dashboard's Settings tab after startup)
+./masso saml --duo
 cd test/duo-sp && ./duo-sp
 ```
 
@@ -302,10 +313,10 @@ MASSO_IDP=https://random-name.trycloudflare.com/ ./vulncorp-client
 | `/register` | Dynamic Client Registration (RFC 7591) |
 | `/register/{client_id}` | Dynamic Client Management - GET / PUT / DELETE (RFC 7592) |
 | `/oauth/introspect` | Token Introspection (RFC 7662) |
-| `/oauth/revoke` | Token Revocation (RFC 7009) |
+| `/revoke` | Token Revocation (RFC 7009) |
 | `/end_session` | Session termination |
-| `/device_authorization` | Device Authorization (RFC 8628) |
-| `/as/par` | Pushed Authorization Requests (RFC 9126) |
+| `/device_authorization` | Device Authorization (RFC 8628) - start the flow |
+| `/device` | Device Authorization - user-facing approval page (enter `user_code`, sign in, approve/deny) |
 | `/.well-known/oauth-protected-resource` | Protected Resource Metadata (RFC 9728) |
 | `/.well-known/oauth-authorization-server` | OAuth AS Metadata (RFC 8414) |
 

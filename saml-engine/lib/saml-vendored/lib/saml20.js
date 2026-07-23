@@ -53,6 +53,8 @@ function extractSaml20Options(opts) {
     inResponseTo: opts.inResponseTo,
     attributes: opts.attributes,
     includeAttributeNameFormat: (typeof opts.includeAttributeNameFormat !== 'undefined') ? opts.includeAttributeNameFormat : true,
+    attributeNameFormat: opts.attributeNameFormat,
+    attributeFormats: opts.attributeFormats || {},
     typedAttributes: (typeof opts.typedAttributes !== 'undefined') ? opts.typedAttributes : true,
     sessionIndex: opts.sessionIndex,
     nameIdentifier: opts.nameIdentifier,
@@ -209,7 +211,16 @@ function createAssertion(options, strategies, callback) {
       attributeElement.setAttribute('Name', prop);
 
       if (options.includeAttributeNameFormat){
-        attributeElement.setAttribute('NameFormat', getNameFormat(prop));        
+        // Priority: per-mapping override (Settings -> Attribute Mappings row) >
+        // global override (Settings -> Attribute Name Format dropdown) > the
+        // name-shape heuristic below. Previously neither override was even
+        // threaded this far, so both Settings fields were silently ignored and
+        // every attribute's NameFormat was whatever getNameFormat(prop) guessed
+        // from the attribute name string alone.
+        var nameFormat = (options.attributeFormats && options.attributeFormats[prop])
+          || options.attributeNameFormat
+          || getNameFormat(prop);
+        attributeElement.setAttribute('NameFormat', nameFormat);
       }
 
       var values = options.attributes[prop] instanceof Array ? options.attributes[prop] : [options.attributes[prop]];

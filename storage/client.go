@@ -189,16 +189,20 @@ func NativeClient(id string, redirectURIs ...string) *Client {
 	}
 	exact, globs, regexes := splitRedirectURIs(redirectURIs)
 	return &Client{
-		id:                             id,
-		secret:                         "", // no secret needed (due to PKCE)
-		redirectURIs:                   exact,
-		redirectURIGlobs:               globs,
-		redirectURIRegexes:             regexes,
-		applicationType:                op.ApplicationTypeNative,
-		authMethod:                     oidc.AuthMethodNone,
-		loginURL:                       defaultLoginURL,
-		responseTypes:                  []oidc.ResponseType{oidc.ResponseTypeCode},
-		grantTypes:                     []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken},
+		id:                 id,
+		secret:             "", // no secret needed (due to PKCE)
+		redirectURIs:       exact,
+		redirectURIGlobs:   globs,
+		redirectURIRegexes: regexes,
+		applicationType:    op.ApplicationTypeNative,
+		authMethod:         oidc.AuthMethodNone,
+		loginURL:           defaultLoginURL,
+		responseTypes:      []oidc.ResponseType{oidc.ResponseTypeCode},
+		// GrantTypeDeviceCode: the native client is the spec-appropriate target for
+		// RFC 8628 device flow (no secret, PKCE-based) - without this, /device_authorization
+		// was reachable but permanently unusable, since no client in this file was ever
+		// granted the device_code grant type (confirmed live: "unauthorized_client").
+		grantTypes:                     []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken, oidc.GrantTypeDeviceCode},
 		accessTokenType:                op.AccessTokenTypeBearer,
 		devMode:                        len(globs) > 0 || len(regexes) > 0,
 		idTokenUserinfoClaimsAssertion: false,

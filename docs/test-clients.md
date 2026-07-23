@@ -151,7 +151,7 @@ MASSO_SCIM_SP_URL=https://y.trycloudflare.com ./scim-sp
 Unlike the clients above, `duo-sp` targets **duo mode** specifically: one SP that
 can authenticate against **two** IdP instances (A and B) over **both** OIDC and
 SAML, and shows which one issued each credential. It doesn't use `MASSO_IDP` /
-`--idp` — instead, `--idp-a`/`--idp-b` only seed initial values, and its own
+`--idp`; instead, `--idp-a`/`--idp-b` only seed initial values, and its own
 **Settings tab** (in the browser UI) lets you repoint either IdP at any base URL
 at runtime, including two `trycloudflare.com` tunnel URLs, with no restart.
 

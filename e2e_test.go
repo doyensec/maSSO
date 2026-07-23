@@ -508,8 +508,11 @@ func TestE2E_DuoSAML(t *testing.T) {
 	}
 	dir := t.TempDir()
 	portA, portB, dash, nodePort := freePort(t), freePort(t), freePort(t), freePort(t)
+	// --acs/--audience are no longer accepted with --duo (see bootstrap()'s
+	// duo-mode flag rejection): each IdP's ACS/audience is configured via the
+	// dashboard's Settings tab instead. Neither is needed for the assertions below.
 	stop := runMASSO(t, filepath.Join(dir, "duosaml.log"),
-		"saml", "--duo", "--acs", "https://sp.example.com/acs", "--audience", "https://sp.example.com",
+		"saml", "--duo",
 		"--port", portA, "--port-b", portB, "--dash-port", dash, "--node-port", nodePort,
 		"--db", filepath.Join(dir, "dsm.db"))
 	defer stop()
@@ -556,9 +559,11 @@ func TestE2E_DuoSAMLCloudflared(t *testing.T) {
 	}
 	dir := t.TempDir()
 	portA, portB, dash, nodePort := freePort(t), freePort(t), freePort(t), freePort(t)
+	// --acs/--audience are no longer accepted with --duo (see bootstrap()'s
+	// duo-mode flag rejection): each IdP's ACS/audience is configured via the
+	// dashboard's Settings tab instead. Neither is needed for the assertions below.
 	stop := runMASSO(t, filepath.Join(dir, "duosamlcf.log"),
 		"saml", "--duo", "--cloudflared",
-		"--acs", "https://sp.example.com/acs", "--audience", "https://sp.example.com",
 		"--port", portA, "--port-b", portB, "--dash-port", dash, "--node-port", nodePort,
 		"--db", filepath.Join(dir, "dscf.db"))
 	defer stop()

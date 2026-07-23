@@ -79,6 +79,9 @@ function getSamlResponse(samlConfig, user, callback) {
   var profileMap = options.profileMapper(user);
   var claims = profileMap.getClaims(options);
   var ni = profileMap.getNameIdentifier(options);
+  // Per-mapping NameFormat overrides (keyed by SAML attribute name), if the
+  // profileMapper exposes them - see MaliciousProfileMapper.attributeFormats.
+  var attributeFormats = profileMap.attributeFormats || {};
 
   if (!ni || !ni.nameIdentifier) {
     var error = new Error(nameIdentiferNotFoundErrorMessage(options));
@@ -106,6 +109,8 @@ function getSamlResponse(samlConfig, user, callback) {
     sessionIndex: options.sessionIndex,
     typedAttributes: options.typedAttributes,
     includeAttributeNameFormat: options.includeAttributeNameFormat,
+    attributeNameFormat: options.attributeNameFormat,
+    attributeFormats: attributeFormats,
     signatureNamespacePrefix: options.signatureNamespacePrefix,
     transformAssertion: options.transformAssertion
   }, function (err, samlAssertion) {

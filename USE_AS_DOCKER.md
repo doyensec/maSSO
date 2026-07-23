@@ -149,6 +149,8 @@ The final invocation (after the entrypoint prepends data directory and host bind
 
 `./masso oidc --db /app/data/data.db --dash-host 0.0.0.0 [ --cloudflared ] [ --duo --port-b 8083 ] --issuer ... --client-id ...`
 
+> `--client-id`/`--client-secret`/`--redirect-uri`/`--any-redirect` (OIDC) and `--acs`/`--audience` (SAML) are rejected together with `--duo` - configure each IdP from the dashboard's Settings tab once both are up instead.
+
 To add **more** flags, add them to the `command` list in Compose (after the default args) or use `docker run` with a full `command`, for example:
 
 - `--scim-url`, `--scim-token`, …

@@ -1,19 +1,19 @@
-# duo-sp — one SP for maSSO duo mode (OIDC + SAML)
+# duo-sp: one SP for maSSO duo mode (OIDC + SAML)
 
 A single Service Provider test client that authenticates against **both** duo IdP
 instances (A and B), over **both** protocols (OIDC and SAML), from one app and one
-browser session. Use it to test cross-organization scenarios against a single SP —
+browser session. Use it to test cross-organization scenarios against a single SP,
 e.g. confirm the SP correctly tells "Acme Corp" apart from "Contoso Corp".
 
 The SP fully verifies whatever it receives and shows which IdP issued it:
 
-- **OIDC** — ID-token signature (RS256 against that IdP's JWKS), issuer, audience,
+- **OIDC**: ID-token signature (RS256 against that IdP's JWKS), issuer, audience,
   nonce, expiry.
-- **SAML** — response XML structure, status, issuer, `InResponseTo`, destination,
+- **SAML**: response XML structure, status, issuer, `InResponseTo`, destination,
   NameID, signature presence, and conditions.
 
 Because each duo instance has its **own** signing key (OIDC), the SP verifies each
-ID token against the correct IdP's JWKS — so a token from Org B will not validate
+ID token against the correct IdP's JWKS, so a token from Org B will not validate
 as Org A.
 
 ## Build
@@ -34,7 +34,7 @@ Then open <http://localhost:9999> and pick an IdP + protocol.
 
 ### Flags
 
-These only seed the **initial** values — the **Settings** tab (below) can repoint
+These only seed the **initial** values; the **Settings** tab (below) can repoint
 `a`/`b` at any URL at runtime, no restart needed.
 
 | Flag | Default | Meaning |
@@ -55,7 +55,7 @@ directly, then click **Save**. This is the easiest way to point the SP at:
 
 - A maSSO instance on non-default ports (e.g. `--port-b` overridden).
 - Two `https://*.trycloudflare.com` tunnel URLs when testing `--duo --cloudflared`
-  (Docker or local) — paste each instance's live tunnel URL from the maSSO startup
+  (Docker or local), paste each instance's live tunnel URL from the maSSO startup
   banner or `/dashboard/api/info`.
 - A maSSO instance running in a container reached through a mapped host port that
   differs from the container's internal port.
@@ -68,10 +68,10 @@ just leave the defaults and reconfigure from the UI on first load.
 ## Testing OIDC duo
 
 ```bash
-# Terminal 1 — two OIDC IdPs (A :8081, B :8083, dashboard :8082)
+# Terminal 1, two OIDC IdPs (A :8081, B :8083, dashboard :8082)
 ./masso oidc --duo
 
-# Terminal 2 — the SP
+# Terminal 2, the SP
 cd test/duo-sp && ./duo-sp
 ```
 
@@ -86,15 +86,17 @@ The banner and issuer show which IdP authenticated you.
 
 ## Testing SAML duo
 
-The SP's ACS and audience must match what maSSO is started with:
+`--acs`/`--audience` aren't accepted together with `--duo` (each only has one
+obvious target once there are two IdPs - configure them per instance from the
+dashboard's **Settings** tab instead, if you want a fixed value). Without them,
+each IdP falls back to the ACS from the SP's AuthnRequest, which already
+matches duo-sp's real ACS - no extra setup needed:
 
 ```bash
-# Terminal 1 — two SAML IdPs pointed at the SP's ACS
-./masso saml --duo \
-  --acs http://localhost:9999/saml/acs \
-  --audience http://localhost:9999
+# Terminal 1, two SAML IdPs
+./masso saml --duo
 
-# Terminal 2 — the SP
+# Terminal 2, the SP
 cd test/duo-sp && ./duo-sp
 ```
 
@@ -105,7 +107,7 @@ attributes, and validation checks.
 ## Verifier tab
 
 The **Verifier** tab lets you paste a signed credential from maSSO and check it by
-hand against a chosen IdP's public key — no login flow required:
+hand against a chosen IdP's public key, no login flow required:
 
 - **JWT (OIDC):** paste a compact JWT (e.g. an `id_token`, or one built in the
   dashboard's Signer tab). The SP fetches the selected IdP's **JWKS** and verifies
@@ -115,7 +117,7 @@ hand against a chosen IdP's public key — no login flow required:
   the XML-DSIG signature on the Response and/or Assertion, plus structural checks.
 
 Pick the IdP to verify **against**. Because each duo instance has its own key, a
-credential minted by IdP A **fails** when verified against IdP B — the signature or
+credential minted by IdP A **fails** when verified against IdP B: the signature or
 key-lookup check goes red. That is the whole point of duo mode: a token from Org B
 must not validate as Org A.
 
@@ -127,7 +129,7 @@ must not validate as Org A.
 
 - **The login page adapts to maSSO's mode.** maSSO runs as *either* an OIDC or a
   SAML IdP, so the SP probes each IdP on page load and shows only the buttons that
-  will work — OIDC buttons for `masso oidc --duo`, SAML buttons for
+  will work, OIDC buttons for `masso oidc --duo`, SAML buttons for
   `masso saml --duo`. Reload the page after switching maSSO between modes. (If you
   see "Not reachable", maSSO isn't running at that URL yet.)
 - Both protocols share one SP session cookie; **log out** before switching IdPs to

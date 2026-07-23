@@ -19,8 +19,8 @@ Why maSSO?
 - Includes an optional **SCIM client** for testing, also supports pulling users from target Service Providers
 - Lets you set each endpoint independently to **pass-through**, **mock**, **intercept**, or **intercept-before-sign** mode from a local dashboard
 - **OIDC & SAML signing intercepts**: For OIDC, capture the upstream-issued `id_token`, edit the JSON, and re-sign with maSSO's RSA key. For SAML, capture unsigned assertion XML, edit it in the structured form and raw XML panes, then sign the edited version
-- **Signer tab**: standalone tool for signing and verifying tokens at any time — craft and sign arbitrary JWTs (OIDC mode) or SAML assertion XML (SAML mode), verify signatures, inspect checks — no active flow required
-- **Duo mode** (`--duo`): launch two independent IdP instances from a single command, manageable from one dashboard with per-instance color coding — built for cross-organization access tests
+- **Signer tab**: standalone tool for signing and verifying tokens at any time, craft and sign arbitrary JWTs (OIDC mode) or SAML assertion XML (SAML mode), verify signatures, inspect checks, no active flow required
+- **Duo mode** (`--duo`): launch two independent IdP instances from a single command, manageable from one dashboard with per-instance color coding, built for cross-organization access tests
 - Supports **Cloudflare Quick Tunnels** (`--cloudflared`) for zero-config public exposure
 
 Built on [`zitadel/oidc`](https://github.com/zitadel/oidc) (OIDC IdP) and [`mcguinness/node-samlp`](https://github.com/mcguinness/saml-idp) (SAML IdP).
@@ -92,8 +92,8 @@ The IdP and dashboard run on **separate ports**. Only the IdP port (`--port`) sh
 # Duo mode - two OIDC IdPs, one dashboard, for cross-org tests
 ./masso oidc --duo --name-a "Acme Corp" --name-b "Contoso"
 
-# Duo mode - two SAML IdPs
-./masso saml --duo --acs https://sp.com/acs --audience https://sp.com
+# Duo mode - two SAML IdPs (configure each IdP's ACS/audience from the dashboard Settings tab after startup)
+./masso saml --duo
 ```
 
 ---

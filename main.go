@@ -176,6 +176,150 @@ func renderLogin(w http.ResponseWriter, users storage.UserStore, id, errMsg, pro
 	loginTemplate.Execute(w, data)
 }
 
+// deviceTemplate is the RFC 8628 user-facing approval form served at the
+// device flow's UserFormPath ("/device", set in the op.Config below). Without
+// this page the flow could start (/device_authorization) and poll
+// (/oauth/token), but a user had no way to actually enter their user_code and
+// approve/deny the request - the library only uses UserFormPath to build the
+// verification_uri it returns; it does not serve this page itself.
+var deviceTemplate = template.Must(template.New("device").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Device Sign In - maSSO</title>
+    <link rel="icon" type="image/png" href="/masso-logo.png">
+    <link rel="apple-touch-icon" href="/masso-logo.png">
+    <style>
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{font-family:system-ui,-apple-system,sans-serif;background:#0d0b08;color:#fcf3e2;display:flex;justify-content:center;align-items:center;min-height:100vh}
+        .card{background:#1a1710;padding:40px;border-radius:16px;width:400px;box-shadow:0 20px 60px rgba(0,0,0,.6);border:1px solid #35302a;border-top:3px solid var(--accent,#fe9832)}
+        .idp-name{text-align:center;font-size:14px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--accent,#fe9832);margin-bottom:12px}
+        .logo{text-align:center;margin-bottom:10px}
+        .logo img{display:block;max-width:200px;width:100%;height:auto;margin:0 auto}
+        .sub{text-align:center;color:#a39a8b;font-size:13px;margin-bottom:28px}
+        label{display:block;font-size:13px;color:#a39a8b;margin-bottom:6px;margin-top:16px}
+        input[type=text],input[type=password]{width:100%;padding:12px 14px;background:#242019;border:1px solid #35302a;color:#fcf3e2;border-radius:8px;font-size:15px;outline:none;transition:border .2s}
+        input[type=text]#user_code{text-align:center;letter-spacing:2px;font-weight:700;text-transform:uppercase}
+        input:focus{border-color:var(--accent,#fe9832)}
+        .btn-row{display:flex;gap:10px;margin-top:24px}
+        button{flex:1;padding:14px;background:var(--accent,#fe9832);color:#0d0b08;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;transition:opacity .2s}
+        button:hover{opacity:.85}
+        button.deny{background:transparent;color:#a39a8b;border:1px solid #35302a}
+        .error{background:#e0525220;color:#e05252;padding:10px 14px;border-radius:8px;text-align:center;margin-bottom:16px;font-size:14px}
+        .success{background:#4ec36f20;color:#4ec36f;padding:14px;border-radius:8px;text-align:center;font-size:14px}
+    </style>
+</head>
+<body>
+    <div class="card" id="device-card" data-accent="{{.Accent}}">
+        {{if .IdPName}}<div class="idp-name">{{.IdPNameLead}}{{if .IdPNameTag}}<b>{{.IdPNameTag}}</b>{{end}}</div>{{end}}
+        <div class="logo"><img src="/masso-logo.png" alt="maSSO" width="200" /></div>
+        <div class="sub">{{.Protocol}} Device Sign In</div>
+        {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
+        {{if .Success}}
+        <div class="success">{{.Success}}</div>
+        {{else}}
+        <form method="POST" action="/device">
+            <label>Device Code</label>
+            <input type="text" id="user_code" name="user_code" value="{{.UserCode}}" placeholder="XXXX-XXXX" required autofocus>
+            <label>Username</label>
+            <input type="text" name="username" placeholder="testing@example.com" required>
+            <label>Password</label>
+            <input type="password" name="password" placeholder="••••••••" required>
+            <div class="btn-row">
+                <button type="submit" name="action" value="approve">Approve</button>
+                <button type="submit" name="action" value="deny" class="deny">Deny</button>
+            </div>
+        </form>
+        {{end}}
+        <script>
+        (function(){
+            var card=document.getElementById('device-card');
+            if(card&&card.dataset.accent){card.style.setProperty('--accent',card.dataset.accent);}
+        })();
+        </script>
+    </div>
+</body>
+</html>`))
+
+type devicePageData struct {
+	UserCode    string
+	Error       string
+	Success     string
+	Protocol    string
+	IdPName     string
+	IdPNameLead string
+	IdPNameTag  string
+	Accent      string
+}
+
+func renderDevicePage(w http.ResponseWriter, userCode, errMsg, successMsg, protocol, idpName, accent string) {
+	if accent == "" {
+		accent = "#fe9832"
+	}
+	lead, tag := splitTrailingTag(idpName)
+	deviceTemplate.Execute(w, devicePageData{
+		UserCode: userCode, Error: errMsg, Success: successMsg, Protocol: protocol,
+		IdPName: idpName, IdPNameLead: lead, IdPNameTag: tag, Accent: accent,
+	})
+}
+
+// normalizeUserCode uppercases and re-inserts the dash RFC 8628 device codes
+// use (op.UserCodeBase20: 8 chars, dash every 4, e.g. "VMWT-WRLG"), so a user
+// typing the code back lowercase or without the dash still matches the exact
+// string StoreDeviceAuthorization indexed it under.
+func normalizeUserCode(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(raw) {
+		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	s := b.String()
+	if len(s) != 8 {
+		return strings.ToUpper(strings.TrimSpace(raw)) // let the lookup fail naturally
+	}
+	return s[:4] + "-" + s[4:]
+}
+
+// handleDeviceApproval serves the RFC 8628 user-facing approval page for one
+// IdP instance. stor is that instance's own Storage (holds the pending device
+// codes to approve/deny); users is the shared user database (sqliteStore) used
+// to check the submitted username/password, matching renderLogin's pattern.
+func handleDeviceApproval(stor *storage.Storage, users storage.UserStore, protocol, idpName, accent string) (get, post http.HandlerFunc) {
+	get = func(w http.ResponseWriter, r *http.Request) {
+		renderDevicePage(w, r.URL.Query().Get("user_code"), "", "", protocol, idpName, accent)
+	}
+	post = func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		userCode := normalizeUserCode(r.FormValue("user_code"))
+		if userCode == "" {
+			renderDevicePage(w, "", "Device code is required", "", protocol, idpName, accent)
+			return
+		}
+		if _, err := stor.GetDeviceAuthorizationByUserCode(r.Context(), userCode); err != nil {
+			renderDevicePage(w, r.FormValue("user_code"), "Invalid or expired device code", "", protocol, idpName, accent)
+			return
+		}
+		if r.FormValue("action") == "deny" {
+			stor.DenyDeviceAuthorization(r.Context(), userCode)
+			renderDevicePage(w, "", "", "Request denied. You can close this window.", protocol, idpName, accent)
+			return
+		}
+		username, password := r.FormValue("username"), r.FormValue("password")
+		user := users.GetUserByUsername(username)
+		if user == nil || user.Password != password {
+			renderDevicePage(w, r.FormValue("user_code"), "Invalid username or password", "", protocol, idpName, accent)
+			return
+		}
+		if err := stor.CompleteDeviceAuthorization(r.Context(), userCode, user.ID); err != nil {
+			renderDevicePage(w, r.FormValue("user_code"), err.Error(), "", protocol, idpName, accent)
+			return
+		}
+		renderDevicePage(w, "", "", "Device authorized! You can close this window and return to your device.", protocol, idpName, accent)
+	}
+	return get, post
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "Usage: masso <oidc|saml> [flags]")
@@ -317,6 +461,26 @@ func bootstrap(fs *flag.FlagSet, mode string) *sharedState {
 	colorBFlag := fs.String("color-b", "#4a9eff", "Accent hex color for the second IdP in duo mode")
 
 	fs.Parse(os.Args[1:])
+
+	// Reject single-IdP "quick setup" flags in duo mode, before any tunnel or
+	// subprocess is started below - checking after bootstrap() returns would be
+	// too late, since cloudflared may already be running by then. In duo mode
+	// these flags no longer have one clear target: --acs/--audience only ever
+	// apply to IdP A (IdP B keeps its own independent, empty-until-configured
+	// SAMLConfig), and the OIDC client list is shared across both IdPs, so a
+	// CLI shortcut invites confusion about which of the two IdPs it was "for".
+	// Once both instances are up, the dashboard's Settings tab is the one place
+	// to configure each IdP - single mode keeps these flags for fast one-shot runs.
+	if *duoFlag {
+		explicitFlags := make(map[string]bool)
+		fs.Visit(func(f *flag.Flag) { explicitFlags[f.Name] = true })
+		quickSetupFlags := []string{"client-id", "client-secret", "redirect-uri", "any-redirect", "acs", "audience"}
+		for _, name := range quickSetupFlags {
+			if explicitFlags[name] {
+				log.Fatalf("--%s is not supported with --duo (start duo mode with --duo alone, then configure each IdP from the dashboard's Settings tab once both are up)", name)
+			}
+		}
+	}
 
 	issuer := *issuerFlag
 
@@ -755,7 +919,7 @@ func oidcIdPLines(port, issuer, source string) []string {
 		"  JWKS           :  " + issuer + "keys",
 		"  Dynamic Reg    :  " + issuer + "register",
 		"  Device Auth    :  " + issuer + "device_authorization",
-		"  Revocation     :  " + issuer + "oauth/revoke",
+		"  Revocation     :  " + issuer + "revoke",
 		"  Introspection  :  " + issuer + "oauth/introspect",
 	}
 }
@@ -918,6 +1082,10 @@ func runOIDC() {
 	})
 	s.router.Get("/logged-out", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("Signed out successfully")) })
 
+	deviceGet, devicePost := handleDeviceApproval(stor, s.sqliteStore, "OIDC", s.aName(), s.colorA)
+	s.router.Get("/device", deviceGet)
+	s.router.Post("/device", devicePost)
+
 	s.router.Post("/register", handleDynReg(stor, s.logger))
 
 	// ── RFC 7592 - Dynamic Client Management ───────────────────────────────
@@ -965,15 +1133,6 @@ func runOIDC() {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	// ── RFC 9126 - PAR (zitadel/oidc handles the actual logic; we just ensure
-	//   the route is registered on our router so the interceptor middleware fires)
-	s.router.Post("/as/par", func(w http.ResponseWriter, r *http.Request) {
-		// Forward to the zitadel provider's built-in PAR handler.
-		// zitadel/oidc mounts PAR at /as/par relative to the issuer root.
-		p := provider // capture provider
-		p.ServeHTTP(w, r)
-	})
-
 	s.router.Get("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(oidcmeta.OAuthProtectedResource(s.issuer)); err != nil {
@@ -987,6 +1146,7 @@ func runOIDC() {
 		}
 	})
 
+	s.router.Post("/oauth/token", tokenExchangeGuard(provider))
 	s.router.Mount("/", provider)
 
 	dashURL := fmt.Sprintf("http://%s:%s/dashboard", s.dashHost, s.dashPort)
@@ -1094,6 +1254,11 @@ func runOIDC() {
 			http.Redirect(w, r, authCallbackURLB(r.Context(), id), http.StatusFound)
 		})
 		routerB.Get("/logged-out", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("Signed out successfully")) })
+
+		deviceGetB, devicePostB := handleDeviceApproval(storB, s.sqliteStore, "OIDC", s.nameB, s.colorB)
+		routerB.Get("/device", deviceGetB)
+		routerB.Post("/device", devicePostB)
+
 		routerB.Post("/register", handleDynReg(storB, s.logger))
 		routerB.Get("/register/{client_id}", func(w http.ResponseWriter, r *http.Request) {
 			clID := chi.URLParam(r, "client_id")
@@ -1133,7 +1298,6 @@ func runOIDC() {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
-		routerB.Post("/as/par", func(w http.ResponseWriter, r *http.Request) { providerB.ServeHTTP(w, r) })
 		routerB.Get("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(oidcmeta.OAuthProtectedResource(issuerB))
@@ -1142,6 +1306,7 @@ func runOIDC() {
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(oidcmeta.OAuthAuthorizationServer(issuerB))
 		})
+		routerB.Post("/oauth/token", tokenExchangeGuard(providerB))
 		routerB.Mount("/", providerB)
 
 		icB := &dashboard.InstanceConfig{
@@ -1225,6 +1390,33 @@ func runOIDC() {
 	s.serve(banner)
 }
 
+// tokenExchangeGuard wraps the OIDC provider's /oauth/token handler to reject
+// token-exchange requests whose subject is an access_token before they reach
+// zitadel/oidc's exchange path. masso only ever issues opaque bearer access
+// tokens (never JWTs, see every client kind in storage/client.go), and that
+// upstream library path unconditionally dereferences JWT claims it never got,
+// panicking mid-request (recovered by net/http, but the caller gets a dead
+// connection instead of a response) - see op/token_exchange.go's
+// GetTokenIDAndSubjectFromToken/CreateTokenExchangeRequest.
+func tokenExchangeGuard(provider http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err == nil &&
+				r.PostForm.Get("grant_type") == "urn:ietf:params:oauth:grant-type:token-exchange" &&
+				r.PostForm.Get("subject_token_type") == "urn:ietf:params:oauth:token-type:access_token" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{
+					"error":             "unsupported_token_type",
+					"error_description": "exchanging an access_token subject is not supported (masso issues opaque bearer access tokens, not JWTs)",
+				})
+				return
+			}
+		}
+		provider.ServeHTTP(w, r)
+	}
+}
+
 func handleDynReg(stor *storage.Storage, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var regReq struct {
@@ -1251,12 +1443,19 @@ func handleDynReg(stor *storage.Storage, logger *slog.Logger) http.HandlerFunc {
 		stor.RegisterDynamicClient(client)
 		logger.Info("Dynamic client registered", "client_id", newClientID)
 
+		// RFC 7591 §3.2.1: the registration response should reflect the client
+		// metadata as understood by the server, not silently echo back whatever
+		// the client sent (most callers omit grant_types/response_types entirely,
+		// expecting the server's resolved defaults - echoing produced a bare
+		// `null` here even though GET /register/{id} correctly showed the real
+		// values DynamicWebClient() configures immediately after).
 		resp := map[string]any{
 			"client_id": newClientID, "client_secret": newClientSecret,
 			"client_id_issued_at": time.Now().Unix(), "client_secret_expires_at": 0,
 			"redirect_uris": regReq.RedirectURIs, "client_name": regReq.ClientName,
 			"token_endpoint_auth_method": "client_secret_basic",
-			"grant_types":                regReq.GrantTypes, "response_types": regReq.ResponseTypes,
+			"grant_types":                []string{"authorization_code", "refresh_token"},
+			"response_types":             []string{"code"},
 		}
 		if regReq.LogoURI != "" {
 			resp["logo_uri"] = regReq.LogoURI
