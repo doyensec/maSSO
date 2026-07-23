@@ -39,6 +39,7 @@ import (
 	massoSCIM "masso/scim"
 	"masso/storage"
 
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
@@ -1147,6 +1148,8 @@ func runOIDC() {
 	})
 
 	s.router.Post("/oauth/token", tokenExchangeGuard(provider))
+	s.router.Get("/.well-known/openid-configuration", discoveryHandler(s.issuer, provider, stor))
+	s.router.Post("/oauth/introspect", introspectionGuard(provider, stor, provider))
 	s.router.Mount("/", provider)
 
 	dashURL := fmt.Sprintf("http://%s:%s/dashboard", s.dashHost, s.dashPort)
@@ -1307,6 +1310,8 @@ func runOIDC() {
 			json.NewEncoder(w).Encode(oidcmeta.OAuthAuthorizationServer(issuerB))
 		})
 		routerB.Post("/oauth/token", tokenExchangeGuard(providerB))
+		routerB.Get("/.well-known/openid-configuration", discoveryHandler(issuerB, providerB, storB))
+		routerB.Post("/oauth/introspect", introspectionGuard(providerB, storB, providerB))
 		routerB.Mount("/", providerB)
 
 		icB := &dashboard.InstanceConfig{
@@ -1414,6 +1419,51 @@ func tokenExchangeGuard(provider http.Handler) http.HandlerFunc {
 			}
 		}
 		provider.ServeHTTP(w, r)
+	}
+}
+
+// discoveryHandler serves /.well-known/openid-configuration with an accurate
+// code_challenge_methods_supported. zitadel/oidc's own PKCE verifier
+// (op.VerifyCodeChallenge) accepts "plain" as well as "S256", but its discovery
+// generation (op/discovery.go's CodeChallengeMethods) has no "plain" branch and
+// only ever advertises "S256" - so a client reading discovery would wrongly
+// conclude "plain" is rejected. This overrides that one field to match what
+// masso actually accepts, rather than leaving metadata and reality out of sync.
+func discoveryHandler(issuer string, config op.Configuration, storage op.DiscoverStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := op.ContextWithIssuer(r.Context(), issuer)
+		disc := op.CreateDiscoveryConfig(ctx, config, storage)
+		disc.CodeChallengeMethodsSupported = append(disc.CodeChallengeMethodsSupported, oidc.CodeChallengeMethodPlain)
+		op.Discover(w, disc)
+	}
+}
+
+// introspectionGuard adds RFC 7662 refresh-token support to /oauth/introspect.
+// zitadel/oidc's own introspection path only ever resolves the submitted token as
+// an opaque or JWT access token (see op.getTokenIDAndSubject) - it has no
+// refresh-token branch - so introspecting a genuinely valid, unexpired refresh
+// token always came back "active": false. This checks storage's own refresh-token
+// map first (after authenticating the client the same way the library would);
+// if the token isn't a refresh token, or the client isn't authenticated, it falls
+// through unchanged, so access-token introspection behaves exactly as before.
+func introspectionGuard(provider op.ClientProvider, stor *storage.Storage, next http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err == nil {
+				token := r.PostForm.Get("token")
+				if token != "" {
+					clientID, authenticated, err := op.ClientIDFromRequest(r, provider)
+					if err == nil && authenticated {
+						if resp, ok := stor.IntrospectRefreshToken(r.Context(), token, clientID); ok {
+							w.Header().Set("Content-Type", "application/json")
+							json.NewEncoder(w).Encode(resp)
+							return
+						}
+					}
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
 	}
 }
 

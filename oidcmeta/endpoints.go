@@ -72,7 +72,7 @@ func ProtectedResourceScopes() []string {
 }
 
 func CodeChallengeMethodsSupported() []string {
-	return []string{"S256"}
+	return []string{"S256", "plain"}
 }
 
 // OAuthAuthorizationServer returns RFC 8414 metadata aligned with the OpenID provider.

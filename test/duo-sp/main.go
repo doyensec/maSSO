@@ -48,12 +48,27 @@ func (i IdP) issuer() string  { return i.Base + "/" }
 func (i IdP) ssoURL() string  { return i.Base + "/saml/sso" }
 func (i IdP) metaURL() string { return i.Base + "/metadata" }
 
-// directTransport returns an HTTP transport that never uses an HTTP proxy. The
-// SP only ever talks to local IdPs, so routing through a corporate/dev
-// HTTP_PROXY (which usually cannot reach localhost) would wrongly report the
-// IdPs as unreachable. Browsers bypass the proxy for localhost; we do too.
+// directTransport returns an HTTP transport that skips any configured
+// HTTP_PROXY/HTTPS_PROXY for localhost targets only - a corporate/dev proxy
+// usually cannot reach localhost, so routing through it would wrongly report
+// a local IdP as unreachable (browsers bypass the proxy for localhost; we do
+// too). Any other host - including a Cloudflare Quick Tunnel or other remote
+// URL entered via the Settings tab - still goes through the environment's
+// proxy config as normal. The previous unconditional Proxy: nil broke exactly
+// that case: an environment that needs a proxy to reach the public internet
+// would fail to reach a remote IdP here even though a browser or curl
+// (which do use the proxy) could reach the same URL just fine.
 func directTransport() *http.Transport {
-	return &http.Transport{Proxy: nil}
+	return &http.Transport{
+		Proxy: func(req *http.Request) (*url.URL, error) {
+			switch req.URL.Hostname() {
+			case "localhost", "127.0.0.1", "::1":
+				return nil, nil
+			default:
+				return http.ProxyFromEnvironment(req)
+			}
+		},
+	}
 }
 
 // httpClient is the SP's outbound client for all IdP traffic (discovery, token,

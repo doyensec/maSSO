@@ -770,7 +770,7 @@ func revokeAPIHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	revokeURL := resourceServerURL + "oauth/revoke"
+	revokeURL := resourceServerURL + "revoke"
 
 	data := url.Values{
 		"token":           {sess.AccessToken},

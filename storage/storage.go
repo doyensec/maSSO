@@ -712,6 +712,37 @@ func (s *Storage) SetIntrospectionFromToken(ctx context.Context, introspection *
 	return fmt.Errorf("token is not valid for this client")
 }
 
+// IntrospectRefreshToken builds an RFC 7662 introspection response for a refresh
+// token. zitadel/oidc's own /oauth/introspect handler only ever resolves the
+// submitted token as an opaque or JWT access token (see op.getTokenIDAndSubject) -
+// it has no refresh-token code path - so introspecting a genuinely valid,
+// unexpired refresh token always comes back "active": false. This is called by
+// main.go's introspection wrapper before falling through to the library, so a
+// real refresh token gets a real answer.
+func (s *Storage) IntrospectRefreshToken(ctx context.Context, token, clientID string) (*oidc.IntrospectionResponse, bool) {
+	s.lock.Lock()
+	rt, ok := s.refreshTokens[token]
+	s.lock.Unlock()
+	if !ok || rt.Expiration.Before(time.Now()) {
+		return nil, false
+	}
+	if rt.ApplicationID != clientID {
+		return nil, false
+	}
+
+	introspection := &oidc.IntrospectionResponse{
+		Active:     true,
+		Expiration: oidc.FromTime(rt.Expiration),
+		ClientID:   rt.ApplicationID,
+		Scope:      rt.Scopes,
+	}
+	userInfo := new(oidc.UserInfo)
+	if err := s.setUserinfo(ctx, userInfo, rt.UserID, rt.ApplicationID, rt.Scopes); err == nil {
+		introspection.SetUserInfo(userInfo)
+	}
+	return introspection, true
+}
+
 // GetPrivateClaimsFromScopes implements the op.Storage interface
 // it will be called for the creation of a JWT access token to assert claims for custom scopes
 func (s *Storage) GetPrivateClaimsFromScopes(ctx context.Context, userID, clientID string, scopes []string) (claims map[string]any, err error) {

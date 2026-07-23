@@ -54,6 +54,7 @@ docker compose --profile saml up --build
 - **IdP (HTTP)** is published on the host as `0.0.0.0:${MASSO_PORT:-8081}` (default **8081**). If you are **not** using the in-container tunnel, expose that port through your tunnel to the SP
 - **Dashboard** is bound to **127.0.0.1** only: `http://127.0.0.1:${MASSO_DASH_PORT:-8082}/dashboard` (default **8082**). Do not publish the dashboard port to the public internet. Be smart and access it locally with SSH port forward if you run maSSO on a server
 - **Data** (SQLite, OIDC key material next to the DB per app layout, etc.) is stored in a named **volume** (see the `volumes` section in [`docker-compose.yml`](docker-compose.yml))
+- **Startup banner** (Client ID/Secret, redirect URI, every IdP endpoint) prints to stdout on boot, same as a local run - if you started detached (`up -d` / `docker run -d`), it won't show in your terminal. View it anytime with `docker compose logs masso-oidc` / `masso-saml`, or `docker logs <container>` for a plain `docker run`
 
 ---
 

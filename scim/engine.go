@@ -223,10 +223,6 @@ func scimResourceToUser(raw json.RawMessage) *storage.User {
 		}
 	}
 
-	if active, ok := res["active"].(bool); ok {
-		user.IsAdmin = active
-	}
-
 	return user
 }
 

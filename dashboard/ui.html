@@ -1542,6 +1542,10 @@
                                 <input type="checkbox" id="saml-allow-req-acs" checked>
                                 <label for="saml-allow-req-acs">Allow ACS URL from AuthnRequest</label>
                             </div>
+                            <div class="toggle-row">
+                                <input type="checkbox" id="saml-force-authn" checked>
+                                <label for="saml-force-authn">Force re-authentication (ignore existing session)</label>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -2245,6 +2249,8 @@
             if (inclAttrEl) inclAttrEl.checked = getBoolOrDefault(saml.include_attribute_name_format, true);
             const allowReqAcsEl = document.getElementById('saml-allow-req-acs');
             if (allowReqAcsEl) allowReqAcsEl.checked = getBoolOrDefault(saml.allow_request_acs_url, true);
+            const forceAuthnEl = document.getElementById('saml-force-authn');
+            if (forceAuthnEl) forceAuthnEl.checked = getBoolOrDefault(saml.force_authn, true);
 
             // SP overrides
             document.getElementById('saml-acs-url').value = saml.acs_url || '';
@@ -2464,6 +2470,7 @@
             const signAssEl = document.getElementById('saml-sign-assertion');
             const inclAttrEl = document.getElementById('saml-include-attr-fmt');
             const allowReqAcsEl = document.getElementById('saml-allow-req-acs');
+            const forceAuthnEl = document.getElementById('saml-force-authn');
             const lifetimeVal = parseInt(document.getElementById('saml-lifetime').value) || 3600;
 
             const config = {
@@ -2481,6 +2488,7 @@
                 attribute_name_format: document.getElementById('saml-attr-format').value,
                 include_attribute_name_format: inclAttrEl ? inclAttrEl.checked : true,
                 allow_request_acs_url: allowReqAcsEl ? allowReqAcsEl.checked : true,
+                force_authn: forceAuthnEl ? forceAuthnEl.checked : true,
                 // SP overrides
                 acs_url: document.getElementById('saml-acs-url').value,
                 audience: document.getElementById('saml-audience').value,
@@ -3006,8 +3014,11 @@
                 if (card) card.remove();
                 pendingInterceptCount = Math.max(0, pendingInterceptCount - 1);
                 updateInterceptBadge();
-                if (!document.querySelector('.req-card')) {
+                // Scoped to #flows-container so the always-present (but hidden) mock-editor
+                // stub - also a .req-card - never counts as a remaining pending request.
+                if (!document.querySelector('#flows-container .req-card')) {
                     document.getElementById('flows-empty').style.display = 'block';
+                    closeSidePanel();
                 }
             });
         }

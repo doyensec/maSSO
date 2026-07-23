@@ -729,7 +729,7 @@ func doIntrospect(accessToken, dynClientID, dynClientSecret string) (map[string]
 }
 
 func doRevoke(accessToken, dynClientID, dynClientSecret string) (string, int, error) {
-	revokeURL := issuerURL + "oauth/revoke"
+	revokeURL := issuerURL + "revoke"
 
 	data := url.Values{
 		"token":           {accessToken},
@@ -840,7 +840,7 @@ func revokeAPIHandler(w http.ResponseWriter, r *http.Request) {
 		Timestamp:  time.Now().Format(time.RFC3339),
 		Step:       "Token Revocation (RFC 7009)",
 		Method:     "POST",
-		URL:        issuerURL + "oauth/revoke",
+		URL:        issuerURL + "revoke",
 		ReqBody:    "token=" + sess.AccessToken[:min(40, len(sess.AccessToken))] + "...\n[+ Basic Auth: " + sess.DynClientID + ":****]",
 		StatusCode: status,
 		Response:   raw,

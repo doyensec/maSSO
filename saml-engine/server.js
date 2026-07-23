@@ -229,6 +229,10 @@ function buildIdpOptions(samlConfig) {
     includeAttributeNameFormat: includeAttrFmt,
     attributeNameFormat: attrFmt,
     authnContextClassRef: authnCtx,
+    // samlp.js's auth() prioritizes opts.RelayState over whatever the SP itself
+    // sent (see templates.form's RelayState field) - previously never set here,
+    // so the override setting had no effect and the SP's own value always won.
+    RelayState: cfg.relay_state || undefined,
     transformAssertion: interceptBeforeSign,
     postEndpointPath:       '/saml/sso',
     redirectEndpointPath:   '/saml/sso',
@@ -266,7 +270,13 @@ function buildIdpOptions(samlConfig) {
     },
 
     responseHandler: function (response, opts, req, res, next) {
-      return baseResponseHandler(response, opts, req, res, next, acsUrl);
+      // Only tear down the session when we actually want the next SSO attempt to
+      // require fresh credentials. Destroying it unconditionally (the original
+      // behavior here) defeated force_authn: false's whole purpose - it let a
+      // session be silently reused exactly once, then destroyed itself after that
+      // one response, so every subsequent attempt looked identical to force_authn:
+      // true even though the operator explicitly asked to allow reuse.
+      return baseResponseHandler(response, opts, req, res, next, acsUrl, cfg.force_authn !== false);
     },
 
     profileMapper: function(user) {
@@ -322,13 +332,13 @@ const idpOptions = {
   },
 
   responseHandler: function (response, opts, req, res, next) {
-    return baseResponseHandler(response, opts, req, res, next, ACS_URL);
+    return baseResponseHandler(response, opts, req, res, next, ACS_URL, true);
   },
 
   profileMapper: MaliciousProfileMapper,
 };
 
-function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl) {
+function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl, destroySession) {
   const xmlStr = response.toString();
   const b64 = Buffer.from(xmlStr).toString('base64');
   const relayState = opts.RelayState || (req.body || {}).RelayState || (req.query || {}).RelayState || '';
@@ -355,7 +365,7 @@ function baseResponseHandler(response, opts, req, res, next, configuredAcsUrl) {
 </body></html>`;
 
   res.send(form);
-  if (req.session) {
+  if (req.session && destroySession) {
     req.session.destroy();
   }
 }
@@ -623,8 +633,19 @@ app.get('/metadata', function (req, res) {
 
 // SSO - parse SAML AuthnRequest, redirect to Go login if unauthenticated
 app.get('/saml/sso', function (req, res) {
-  if (req.session && req.session.samlUser) {
-    const samlConfig = req.session.samlConfig || {};
+  // Force AuthN: skip the silent-SSO shortcut below even if a session already
+  // exists, so the user is always sent back through /login/username. Defaults
+  // to forced (force_authn !== false, not === true): masso is a testing tool,
+  // so always exercising the real login phase is what testers want by default -
+  // silently reusing a session is the opt-in, via an explicit force_authn: false.
+  // samlJustAuthenticated exempts the one pass immediately after a fresh login
+  // (the GET /signin replay re-enters this same handler) - without it, ForceAuthn
+  // would bounce the user back to login forever, unable to ever complete SSO.
+  const justAuthenticated = req.session && req.session.samlJustAuthenticated === true;
+  if (req.session) delete req.session.samlJustAuthenticated;
+  const samlConfig = (req.session && req.session.samlConfig) || {};
+  const forceAuthn = samlConfig.force_authn !== false && !justAuthenticated;
+  if (req.session && req.session.samlUser && !forceAuthn) {
     const dynamicOptions = buildIdpOptions(samlConfig);
     return samlp.auth(dynamicOptions)(req, res, function (err) {
       if (err) { console.error('[saml-engine] SSO error:', err); res.status(500).send(err.message); }
@@ -638,8 +659,9 @@ app.get('/saml/sso', function (req, res) {
 });
 
 app.post('/saml/sso', function (req, res) {
-  if (req.session && req.session.samlUser) {
-    const samlConfig = req.session.samlConfig || {};
+  const samlConfig = (req.session && req.session.samlConfig) || {};
+  const forceAuthn = samlConfig.force_authn !== false;
+  if (req.session && req.session.samlUser && !forceAuthn) {
     const dynamicOptions = buildIdpOptions(samlConfig);
     return samlp.auth(dynamicOptions)(req, res, function (err) {
       if (err) { console.error('[saml-engine] SSO error:', err); res.status(500).send(err.message); }
@@ -657,6 +679,13 @@ app.get('/signin', function (req, res) {
       if (req.query.samlConfigJSON) {
         req.session.samlConfig = JSON.parse(req.query.samlConfigJSON);
       }
+      // The replay below re-enters /saml/sso's GET handler, which also gates on
+      // force_authn - without this, ForceAuthn would bounce the user back to
+      // /login/username forever, even immediately after they just authenticated,
+      // since that handler can't otherwise tell "fresh login" apart from "silent
+      // reuse of an old session". One-shot: consumed by the very next /saml/sso
+      // pass, so a later genuinely-silent SSO attempt is still correctly forced.
+      req.session.samlJustAuthenticated = true;
     } catch (e) {
       return res.status(400).send('Invalid JSON in request');
     }
