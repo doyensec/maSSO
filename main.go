@@ -411,14 +411,14 @@ func startQuickTunnel(port string) (string, *exec.Cmd, error) {
 
 	// Parse output for the trycloudflare.com URL.
 	// Example: |  https://name-name-name-name.trycloudflare.com
-	urlRegex := regexp.MustCompile(`https://[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+\.trycloudflare\.com`)
+	urlRegex := regexp.MustCompile(`https://[a-zA-Z0-9-]+\.trycloudflare\.com`)
 	foundURL := make(chan string, 1)
 	go func() {
 		scanner := bufio.NewScanner(stderr)
 		sent := false
 		for scanner.Scan() {
 			if !sent {
-				if match := urlRegex.FindString(scanner.Text()); match != "" {
+				if match := urlRegex.FindString(scanner.Text()); match != "" && match != "https://api.trycloudflare.com" {
 					foundURL <- match
 					sent = true
 				}
