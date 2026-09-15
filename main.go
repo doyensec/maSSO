@@ -1434,6 +1434,12 @@ func discoveryHandler(issuer string, config op.Configuration, storage op.Discove
 		ctx := op.ContextWithIssuer(r.Context(), issuer)
 		disc := op.CreateDiscoveryConfig(ctx, config, storage)
 		disc.CodeChallengeMethodsSupported = append(disc.CodeChallengeMethodsSupported, oidc.CodeChallengeMethodPlain)
+		// registration_endpoint: RFC 7591 dynamic registration (/register) is
+		// masso's own addition, not something the library's discovery generation
+		// knows about, so it's always omitted here even though the separate OAuth
+		// AS metadata document (oidcmeta.OAuthAuthorizationServer) already
+		// correctly advertises it from the same source.
+		disc.RegistrationEndpoint = oidcmeta.NewEndpoints(issuer).RegistrationEndpoint
 		op.Discover(w, disc)
 	}
 }
