@@ -455,10 +455,25 @@ func (s *Storage) GetClientByClientID(ctx context.Context, clientID string) (op.
 		return nil, fmt.Errorf("client not found")
 	}
 	base := RedirectGlobsClient(client)
+	// IDTokenUserinfoClaimsAssertion is an instance-wide Settings toggle (OIDCConfig),
+	// not a fixed per-client value - override whatever the underlying Client hardcodes
+	// so changing it in the dashboard takes effect immediately.
+	base = idTokenUserinfoOverride{Client: base, assertClaims: s.oidcConfig.IDTokenIncludeUserinfoClaims}
 	if uri, ok := regexValidatedURIFromContext(ctx); ok {
 		return clientWithExtraURI{Client: base, extra: uri}, nil
 	}
 	return base, nil
+}
+
+// idTokenUserinfoOverride overrides IDTokenUserinfoClaimsAssertion() to reflect
+// the current runtime OIDCConfig setting instead of the wrapped Client's fixed value.
+type idTokenUserinfoOverride struct {
+	op.Client
+	assertClaims bool
+}
+
+func (c idTokenUserinfoOverride) IDTokenUserinfoClaimsAssertion() bool {
+	return c.assertClaims
 }
 
 // AuthorizeClientIDSecret implements the op.Storage interface
@@ -485,8 +500,15 @@ func (s *Storage) SetUserinfoFromScopes(ctx context.Context, userinfo *oidc.User
 }
 
 // SetUserinfoFromRequest implements the op.CanSetUserinfoFromRequest interface.
+// Must use the given scopes, not token.GetScopes() - the op library strips
+// profile/email/phone/address from scopes before calling this (see
+// op.CreateIDToken's removeUserinfoScopes) whenever an access_token is also
+// issued and the client's IDTokenUserinfoClaimsAssertion() is false; using
+// token.GetScopes() instead silently re-fetched the original, unfiltered
+// request scopes and always asserted every claim into the id_token regardless
+// of that setting.
 func (s *Storage) SetUserinfoFromRequest(ctx context.Context, userinfo *oidc.UserInfo, token op.IDTokenRequest, scopes []string) error {
-	return s.setUserinfo(ctx, userinfo, token.GetSubject(), token.GetClientID(), token.GetScopes())
+	return s.setUserinfo(ctx, userinfo, token.GetSubject(), token.GetClientID(), scopes)
 }
 
 // ResignIDToken builds a new RS256 JWT using claimsJSON as the exact payload and signs
@@ -1008,8 +1030,24 @@ func (s *Storage) GetPrivateClaimsFromTokenExchangeRequest(ctx context.Context, 
 // SetUserinfoFromScopesForTokenExchange implements the op.TokenExchangeStorage interface
 // it will be called for the creation of an id_token - we are using the same private function as for other flows,
 // plus adding token exchange specific claims related to delegation or impersonation
+//
+// Unlike SetUserinfoFromRequest (the hook used by authorization_code/refresh_token/
+// device_code/implicit), the op library never filters scopes before calling this for
+// a token-exchange id_token - it always passes the full, unfiltered request scopes.
+// Apply the same IDTokenIncludeUserinfoClaims toggle here directly so the setting
+// means what it says for every id_token masso issues, not just three of the four
+// grant types that can produce one.
 func (s *Storage) SetUserinfoFromTokenExchangeRequest(ctx context.Context, userinfo *oidc.UserInfo, request op.TokenExchangeRequest) error {
-	err := s.setUserinfo(ctx, userinfo, request.GetSubject(), request.GetClientID(), request.GetScopes())
+	s.lock.Lock()
+	includeUserinfoClaims := s.oidcConfig.IDTokenIncludeUserinfoClaims
+	s.lock.Unlock()
+
+	scopes := request.GetScopes()
+	if !includeUserinfoClaims {
+		scopes = filterUserinfoScopes(scopes)
+	}
+
+	err := s.setUserinfo(ctx, userinfo, request.GetSubject(), request.GetClientID(), scopes)
 	if err != nil {
 		return err
 	}
@@ -1019,6 +1057,22 @@ func (s *Storage) SetUserinfoFromTokenExchangeRequest(ctx context.Context, useri
 	}
 
 	return nil
+}
+
+// filterUserinfoScopes removes profile/email/phone/address scopes, mirroring the
+// op library's own (unexported) removeUserinfoScopes used for the non-token-exchange
+// id_token path.
+func filterUserinfoScopes(scopes []string) []string {
+	out := make([]string, 0, len(scopes))
+	for _, scope := range scopes {
+		switch scope {
+		case oidc.ScopeProfile, oidc.ScopeEmail, oidc.ScopeAddress, oidc.ScopePhone:
+			continue
+		default:
+			out = append(out, scope)
+		}
+	}
+	return out
 }
 
 func (s *Storage) getTokenExchangeClaims(ctx context.Context, request op.TokenExchangeRequest) (claims map[string]any) {

@@ -80,12 +80,21 @@ type OIDCConfig struct {
 	// AlwaysIssueRefreshToken forces offline_access into every auth request so a
 	// refresh token is always returned, even when the client did not request it.
 	AlwaysIssueRefreshToken bool `json:"always_issue_refresh_token"`
+	// IDTokenIncludeUserinfoClaims controls whether profile/email/phone/address
+	// claims are asserted directly into the id_token when an access_token is also
+	// issued (OIDC Core 5.4 makes this optional - a client can instead be forced
+	// to fetch them from /userinfo). Default true matches what most real-world
+	// IdPs do in practice (include everything requested); set false to test
+	// whether the SP under test correctly falls back to /userinfo when the IdP
+	// withholds these claims from the id_token itself.
+	IDTokenIncludeUserinfoClaims bool `json:"id_token_include_userinfo_claims"`
 }
 
 func DefaultOIDCConfig() OIDCConfig {
 	return OIDCConfig{
-		AccessTokenLifetime:     3600,
-		RefreshTokenLifetime:    18000,
-		AlwaysIssueRefreshToken: true,
+		AccessTokenLifetime:          3600,
+		RefreshTokenLifetime:         18000,
+		AlwaysIssueRefreshToken:      true,
+		IDTokenIncludeUserinfoClaims: true,
 	}
 }

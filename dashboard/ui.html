@@ -1638,6 +1638,19 @@
                 </div>
 
                 <div class="saml-settings-section">
+                    <h4>ID Token Claims</h4>
+                    <div class="saml-settings-grid">
+                        <div class="saml-field full-width" style="flex-direction:row;gap:12px;align-items:center;">
+                            <input type="checkbox" id="oidc-id-token-userinfo" checked>
+                            <label for="oidc-id-token-userinfo" style="margin:0;font-size:13px;">Include profile/email claims in the id_token</label>
+                        </div>
+                        <div class="saml-field full-width">
+                            <span class="hint">When enabled (default, matches most real-world IdPs), <code>profile</code>/<code>email</code>/<code>phone</code>/<code>address</code> scope claims are asserted directly into the id_token whenever requested. Disable to test whether the SP under test correctly falls back to <code>/userinfo</code> when the IdP withholds them from the id_token (OIDC Core 5.4, optional when an access_token is also issued).</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="saml-settings-section">
                     <h4>Client Registration</h4>
                     <p style="font-size:12px;color:var(--text-dim);margin:0 0 12px 0;max-width:56rem;">
                         Add one or more confidential (web) clients. The <strong>first</strong> client is shown on the
@@ -2353,6 +2366,7 @@
                     document.getElementById('oidc-access-lifetime').value = cfg.access_token_lifetime || 3600;
                     document.getElementById('oidc-refresh-lifetime').value = cfg.refresh_token_lifetime || 18000;
                     document.getElementById('oidc-always-refresh').checked = cfg.always_issue_refresh_token !== false;
+                    document.getElementById('oidc-id-token-userinfo').checked = cfg.id_token_include_userinfo_claims !== false;
                 })
                 .catch(() => {});
             fetch(instanceApiBase + '/oidc-client-config')
@@ -2385,6 +2399,7 @@
                 access_token_lifetime: parseInt(document.getElementById('oidc-access-lifetime').value) || 3600,
                 refresh_token_lifetime: parseInt(document.getElementById('oidc-refresh-lifetime').value) || 18000,
                 always_issue_refresh_token: document.getElementById('oidc-always-refresh').checked,
+                id_token_include_userinfo_claims: document.getElementById('oidc-id-token-userinfo').checked,
             };
             const p1 = fetch(instanceApiBase + '/oidc-config', {
                 method: 'PUT',
