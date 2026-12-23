@@ -6,6 +6,8 @@ services:
     environment:
       # Default 0 (like local runs without --cloudflared); set 1 for in-container Quick Tunnel
       MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
+      # Default 0 (off); set 1 to show the account picker on the login page
+      MASSO_SHOW_ACCOUNT_PICKER: "${MASSO_SHOW_ACCOUNT_PICKER:-0}"
       # Default 0 (single IdP); set 1 to run two independent IdP instances (--duo)
       MASSO_DUO: "${MASSO_DUO:-0}"
       # OIDC client quick-setup - single mode only. entrypoint.sh omits these
@@ -34,6 +36,8 @@ services:
     environment:
       # Default 0 (like local runs without --cloudflared); set 1 for in-container Quick Tunnel
       MASSO_CLOUDFLARED: "${MASSO_CLOUDFLARED:-0}"
+      # Default 0 (off); set 1 to show the account picker on the login page
+      MASSO_SHOW_ACCOUNT_PICKER: "${MASSO_SHOW_ACCOUNT_PICKER:-0}"
       # Default 0 (single IdP); set 1 to run two independent IdP instances (--duo)
       MASSO_DUO: "${MASSO_DUO:-0}"
       # SAML ACS/audience - single mode only. entrypoint.sh omits these flags

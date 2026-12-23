@@ -157,23 +157,27 @@ func splitTrailingTag(name string) (lead, tag string) {
 	return name, ""
 }
 
-func renderLogin(w http.ResponseWriter, users storage.UserStore, id, errMsg, protocol, idpName, accent string) {
+func renderLogin(w http.ResponseWriter, users storage.UserStore, id, errMsg, protocol, idpName, accent string, showAccountPicker bool) {
 	if accent == "" {
 		accent = "#fe9832"
 	}
 	lead, tag := splitTrailingTag(idpName)
 	data := loginPageData{ID: id, Error: errMsg, Protocol: protocol, IdPName: idpName, IdPNameLead: lead, IdPNameTag: tag, Accent: accent}
-	for _, u := range users.ListUsers() {
-		label := u.Username
-		if u.FirstName != "" || u.LastName != "" {
-			label = strings.TrimSpace(u.Username + ", " + strings.TrimSpace(u.FirstName+" "+u.LastName))
+
+	if showAccountPicker {
+		for _, u := range users.ListUsers() {
+			label := u.Username
+			if u.FirstName != "" || u.LastName != "" {
+				label = strings.TrimSpace(u.Username + ", " + strings.TrimSpace(u.FirstName+" "+u.LastName))
+			}
+			data.Users = append(data.Users, loginPageUser{
+				Username: u.Username,
+				Password: u.Password,
+				Label:    label,
+			})
 		}
-		data.Users = append(data.Users, loginPageUser{
-			Username: u.Username,
-			Password: u.Password,
-			Label:    label,
-		})
 	}
+
 	loginTemplate.Execute(w, data)
 }
 
@@ -348,21 +352,22 @@ func main() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type sharedState struct {
-	port         string
-	dashPort     string
-	dashHost     string
-	dbPath       string
-	issuer       string
-	issuerSource string // "cloudflared", "flag", or "default"
-	logger       *slog.Logger
-	sqliteStore  *storage.SQLiteStore
-	engine       *interceptor.Engine
-	dash         *dashboard.Dashboard
-	router       chi.Router
-	dashRouter   chi.Router
-	scimClient   *massoSCIM.Client
-	cfTunnelCmd  *exec.Cmd
-	cfTunnelCmdB *exec.Cmd // duo mode: IdP B's cloudflared tunnel (nil if none)
+	port              string
+	dashPort          string
+	dashHost          string
+	dbPath            string
+	issuer            string
+	issuerSource      string // "cloudflared", "flag", or "default"
+	logger            *slog.Logger
+	sqliteStore       *storage.SQLiteStore
+	engine            *interceptor.Engine
+	dash              *dashboard.Dashboard
+	router            chi.Router
+	dashRouter        chi.Router
+	scimClient        *massoSCIM.Client
+	cfTunnelCmd       *exec.Cmd
+	cfTunnelCmdB      *exec.Cmd // duo mode: IdP B's cloudflared tunnel (nil if none)
+	showAccountPicker bool
 
 	// Duo mode fields
 	duoMode bool
@@ -448,6 +453,7 @@ func bootstrap(fs *flag.FlagSet, mode string) *sharedState {
 	dbPath := fs.String("db", "data.db", "SQLite database path")
 
 	cfEnabled := fs.Bool("cloudflared", false, "Tunnel IdP port through cloudflared (trycloudflare.com) and use its URL as issuer")
+	showAccountPicker := fs.Bool("show-account-picker", false, "Show the account picker on the login page")
 
 	scimURL := fs.String("scim-url", "", "Target SP SCIM base URL (enables SCIM client mode)")
 	scimToken := fs.String("scim-token", "", "Bearer token for SCIM API (issued by SP)")
@@ -625,19 +631,19 @@ func bootstrap(fs *flag.FlagSet, mode string) *sharedState {
 
 	st := &sharedState{
 		port: *portFlag, dashPort: *dashPortFlag, dashHost: *dashHostFlag, dbPath: *dbPath, issuer: issuer,
-		issuerSource: issuerSource,
-		logger:       logger, sqliteStore: sqliteStore,
+		issuerSource:      issuerSource,
+		logger:            logger, sqliteStore: sqliteStore,
 		engine: eng, dash: dash, router: router, dashRouter: dashRouter,
-		scimClient:   sc,
-		cfTunnelCmd:  cfCmd,
-		cfTunnelCmdB: cfCmdB,
-		duoMode:      *duoFlag,
-		portB:        portB,
-		issuerB:      issuerB,
-		nameA:        *nameAFlag,
-		nameB:        *nameBFlag,
-		colorA:       *colorAFlag,
-		colorB:       *colorBFlag,
+		scimClient:        sc,
+		cfTunnelCmd:       cfCmd,
+		cfTunnelCmdB:      cfCmdB,
+		showAccountPicker: *showAccountPicker,
+		duoMode:           *duoFlag,
+		portB:             portB,
+		issuerB:           issuerB,
+		nameA:             *nameAFlag,
+		nameB:             *nameBFlag,
+		colorA:            *colorAFlag,		colorB:            *colorBFlag,
 	}
 
 	if sc != nil {
@@ -1066,17 +1072,17 @@ func runOIDC() {
 
 	s.router.Get("/masso-logo.png", dashboard.ServeMassoLogo)
 	s.router.Get("/login/username", func(w http.ResponseWriter, r *http.Request) {
-		renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "OIDC", s.aName(), s.colorA)
+		renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "OIDC", s.aName(), s.colorA, s.showAccountPicker)
 	})
 	s.router.Post("/login/username", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		username, password, id := r.FormValue("username"), r.FormValue("password"), r.FormValue("authRequestID")
 		if id == "" {
-			renderLogin(w, s.sqliteStore, "", "No auth request - start login from the client app", "OIDC", s.aName(), s.colorA)
+			renderLogin(w, s.sqliteStore, "", "No auth request - start login from the client app", "OIDC", s.aName(), s.colorA, s.showAccountPicker)
 			return
 		}
 		if err := stor.CheckUsernamePassword(username, password, id); err != nil {
-			renderLogin(w, s.sqliteStore, id, err.Error(), "OIDC", s.aName(), s.colorA)
+			renderLogin(w, s.sqliteStore, id, err.Error(), "OIDC", s.aName(), s.colorA, s.showAccountPicker)
 			return
 		}
 		http.Redirect(w, r, authCallbackURL(r.Context(), id), http.StatusFound)
@@ -1241,17 +1247,17 @@ func runOIDC() {
 		})
 		routerB.Get("/masso-logo.png", dashboard.ServeMassoLogo)
 		routerB.Get("/login/username", func(w http.ResponseWriter, r *http.Request) {
-			renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "OIDC", s.nameB, s.colorB)
+			renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "OIDC", s.nameB, s.colorB, s.showAccountPicker)
 		})
 		routerB.Post("/login/username", func(w http.ResponseWriter, r *http.Request) {
 			r.ParseForm()
 			username, password, id := r.FormValue("username"), r.FormValue("password"), r.FormValue("authRequestID")
 			if id == "" {
-				renderLogin(w, s.sqliteStore, "", "No auth request - start login from the client app", "OIDC", s.nameB, s.colorB)
+				renderLogin(w, s.sqliteStore, "", "No auth request - start login from the client app", "OIDC", s.nameB, s.colorB, s.showAccountPicker)
 				return
 			}
 			if err := storB.CheckUsernamePassword(username, password, id); err != nil {
-				renderLogin(w, s.sqliteStore, id, err.Error(), "OIDC", s.nameB, s.colorB)
+				renderLogin(w, s.sqliteStore, id, err.Error(), "OIDC", s.nameB, s.colorB, s.showAccountPicker)
 				return
 			}
 			http.Redirect(w, r, authCallbackURLB(r.Context(), id), http.StatusFound)
@@ -1642,7 +1648,7 @@ func runSAML() {
 
 	// Login - shared between SAML and Go
 	s.router.Get("/login/username", func(w http.ResponseWriter, r *http.Request) {
-		renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "SAML", s.aName(), s.colorA)
+		renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "SAML", s.aName(), s.colorA, s.showAccountPicker)
 	})
 	s.router.Post("/login/username", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
@@ -1652,7 +1658,7 @@ func runSAML() {
 
 		user := s.sqliteStore.GetUserByUsername(username)
 		if user == nil || user.Password != password {
-			renderLogin(w, s.sqliteStore, authReqID, "Invalid username or password", "SAML", s.aName(), s.colorA)
+			renderLogin(w, s.sqliteStore, authReqID, "Invalid username or password", "SAML", s.aName(), s.colorA, s.showAccountPicker)
 			return
 		}
 
@@ -1894,13 +1900,13 @@ func runSAML() {
 		}
 
 		routerB.Get("/login/username", func(w http.ResponseWriter, r *http.Request) {
-			renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "SAML", s.nameB, s.colorB)
+			renderLogin(w, s.sqliteStore, r.URL.Query().Get("authRequestID"), "", "SAML", s.nameB, s.colorB, s.showAccountPicker)
 		})
 		routerB.Post("/login/username", func(w http.ResponseWriter, r *http.Request) {
 			r.ParseForm()
 			user := s.sqliteStore.GetUserByUsername(r.FormValue("username"))
 			if user == nil || user.Password != r.FormValue("password") {
-				renderLogin(w, s.sqliteStore, r.FormValue("authRequestID"), "Invalid username or password", "SAML", s.nameB, s.colorB)
+				renderLogin(w, s.sqliteStore, r.FormValue("authRequestID"), "Invalid username or password", "SAML", s.nameB, s.colorB, s.showAccountPicker)
 				return
 			}
 			userJSON, _ := json.Marshal(user)

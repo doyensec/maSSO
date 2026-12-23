@@ -14,6 +14,13 @@ if [ "$cf" != "0" ] && [ "$cf" != "false" ] && [ "$cf" != "False" ]; then
   ARGS="$ARGS --cloudflared"
 fi
 
+# Display account picker on the login page.
+# Default is off. Set MASSO_SHOW_ACCOUNT_PICKER=1 to enable.
+picker="${MASSO_SHOW_ACCOUNT_PICKER:-0}"
+if [ "$picker" != "0" ] && [ "$picker" != "false" ] && [ "$picker" != "False" ]; then
+  ARGS="$ARGS --show-account-picker"
+fi
+
 # Duo mode - two independent IdP instances from one dashboard. Default off,
 # like --cloudflared above. --port-b is pinned to a fixed default (rather than
 # left to masso's own --port+2 rule) so the container's internal listen port
